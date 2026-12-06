@@ -1,46 +1,57 @@
 # WaterOne Usage Monitor
 
-A self-hosted dashboard for **WaterOne** (Johnson County, Kansas) customers. It logs in to
-your [myaccount.waterone.org](https://myaccount.waterone.org) account once a day, saves your
-daily and hourly water usage to a local SQLite database, and shows it on a dark, mobile-friendly
-dashboard, with alerts when something looks wrong.
+**See your water use every day, not once a month on the bill.**
 
-> **Unofficial.** This project is not affiliated with, endorsed by, or supported by WaterOne or
-> VertexOne. It reads the same pages you see when you log in, so it **may break without notice**
-> whenever the portal changes.
+A small self-hosted app for **WaterOne** (Johnson County, Kansas) customers. Once a day it signs
+in to your [myaccount.waterone.org](https://myaccount.waterone.org) account, saves your daily and
+hourly readings to a local database, and shows them on a fast, mobile-friendly dashboard. It
+watches for leaks and sends you an alert when something looks off.
 
-<!-- Screenshots: add images to docs/ and reference them here -->
-<!-- ![Dashboard](docs/dashboard.png) -->
-<!-- ![Leak watch](docs/leak-watch.png) -->
+![Dashboard](docs/dashboard.jpg)
+
+> [!NOTE]
+> **Unofficial.** Not affiliated with, endorsed by, or supported by WaterOne or VertexOne. It reads
+> the same pages you see when you sign in, so it **may break without notice** when the portal changes.
 
 ## Features
 
-- **Daily and hourly usage.** Daily totals plus hour-by-hour detail, with average temperature
-  overlaid where the portal provides it. Backfills all the history the portal still has.
-- **Leak watch.** Learns your household's normal overnight baseline and flags a run of nights
-  sitting well above it, the usual sign of a running toilet or a leak.
-- **Cost and budget.** Enter your rate per 1,000 gallons and a monthly goal to see dollars,
-  month-to-date pace and a projected month total.
-  *Note:* WaterOne bills in tiers (and adds fixed meter charges), so a single flat rate is an
-  estimate. Use your blended rate from a recent bill for the closest result.
-- **Pattern map.** A heatmap of usage by hour and day so routines (irrigation, laundry) stand out.
-- **Records.** Highest and lowest days, streaks and other personal bests.
-- **CSV export** of daily and hourly data.
-- **Alerts** via [ntfy](https://ntfy.sh) and/or a Discord webhook for high-usage days, possible
-  leaks and failed fetches.
-- Scheduled daily fetch with automatic retries, configurable from the Settings page.
+- **Daily and hourly usage**, with average temperature overlaid and all the history the portal
+  still keeps backfilled on first run.
+- **Leak watch.** Learns your home's normal overnight flow and flags a run of nights that sit well
+  above it, the classic sign of a running toilet, dripping valve, or sprinkler left on.
+- **Cost and budget.** Enter your rate and a monthly goal to see dollars, month-to-date pace and a
+  projected month total.
+- **Pattern map.** Hour-by-hour heatmap so routines like irrigation and laundry stand out.
+- **Insights and records.** Day-of-week habits, year-over-year, anomalies, streaks and personal bests.
+- **Alerts** for high-usage days, possible leaks and failed fetches, through
+  [Apprise](https://github.com/caronc/apprise): ntfy, Discord, Pushover, Telegram, Gotify, email and 100+ more.
+- **CSV export**, optional sign-in page, and installable on your phone's home screen.
 
-Your account number and meter ID are read from the portal after login; there is nothing to
-look up or configure beyond your username and password.
+![Leak watch, over-threshold days, fetch log and the hourly pattern map](docs/leak-and-pattern.jpg)
+
+![Insights: streaks, projection, day of week and records](docs/insights.jpg)
+
+<sub>Screenshots use generated demo data.</sub>
+
+Your account number and meter ID are read from the portal after login. There is nothing to look
+up or configure beyond your WaterOne username and password.
+
+> [!TIP]
+> WaterOne bills in tiers and adds fixed meter charges, so a single rate is an estimate. Divide a
+> recent bill's water charges by its gallons (in thousands) for the closest blended rate.
 
 ## Quick start (Docker Compose)
 
-1. Create a folder and download `docker-compose.yml` and `.env.example` into it.
-2. Copy the env file and fill in your WaterOne login:
+1. Get the compose file and the example settings:
 
    ```bash
-   cp .env.example .env
+   mkdir waterone && cd waterone
+   curl -fsSLO https://raw.githubusercontent.com/b00pb0p/waterone-monitor/main/docker-compose.yml
+   curl -fsSL https://raw.githubusercontent.com/b00pb0p/waterone-monitor/main/.env.example -o .env
    ```
+
+2. Edit `.env` and fill in `W1_USER` and `W1_PASS` (your WaterOne login). Setting
+   `DASHBOARD_PASSWORD` is recommended too.
 
 3. Start it:
 
@@ -48,8 +59,9 @@ look up or configure beyond your username and password.
    docker compose up -d
    ```
 
-4. Open `http://<your-server>:5050`, then press **Fetch now** (or wait for the daily schedule).
-   The first run backfills as much history as the portal offers.
+4. Open `http://<your-server>:5050`. On first start it fetches recent days with hourly detail,
+   then backfills all the daily history the portal still keeps (a minute or two). After that it
+   fetches once a day on its own. **Backfill hourly** loads hour-by-hour detail for older days.
 
 To build the image yourself instead of pulling it, replace `image:` with `build: .` in
 `docker-compose.yml` and run `docker compose up -d --build` from a clone of this repository.
@@ -75,6 +87,24 @@ Data (database, log and debug screenshots) lives in `./data`, so it survives upg
 The fetch time, alert threshold, rate, goal and notification targets can also be changed on
 the dashboard's **Settings** page.
 
+## Notifications
+
+In **Settings → Notifications**, choose **+ Add service**, paste its
+[Apprise URL](https://github.com/caronc/apprise/wiki), pick which events it gets (high usage,
+leak, fetch failed), press **Test**, then **Save changes**. Add as many services as you like,
+each with its own events. Some examples:
+
+| Service | URL |
+|---|---|
+| ntfy | `ntfys://ntfy.sh/your-topic` (add `?token=tk_…` for a protected topic) |
+| Discord | paste the webhook link as-is: `https://discord.com/api/webhooks/…` |
+| Pushover | `pover://user-key@app-token` |
+| Telegram | `tgram://bot-token/chat-id` |
+| Email | `mailtos://user:app-password@example.com` |
+
+**Other** takes any of Apprise's 100+ services. If you used the ntfy or Discord settings from an
+earlier version, they're carried over on first start with the same events switched on.
+
 ## Multi-factor authentication
 
 The scraper runs unattended, so it cannot type a code you receive. Pick one:
@@ -99,7 +129,7 @@ The scraper runs unattended, so it cannot type a code you receive. Pick one:
   marks them as coming from another website, so a malicious page cannot trigger them.
 - **Credentials are stored in plain text** in `.env` (and IMAP credentials, if you use them).
   Restrict the file (`chmod 600 .env`), never commit it, and use a dedicated app password for IMAP.
-- The ntfy token and Discord webhook URL are stored in the local SQLite database.
+- Notification URLs (which often contain tokens) are stored in the local SQLite database.
 
 ## How it works
 

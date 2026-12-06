@@ -438,7 +438,7 @@
       <div class="rec-grid">
         <div class="rec bad" onclick="WaterApp.loadHourlyChart('${r.highest_day.date}');WaterApp.switchTab('dashboard')"><div class="stat-label">Thirstiest day</div><div class="rec-val">${fmt(r.highest_day.gallons, 0)}<span>gal</span></div><div class="rec-sub">${fmtDate(r.highest_day.date)}</div></div>
         <div class="rec good" onclick="WaterApp.loadHourlyChart('${r.lowest_day.date}');WaterApp.switchTab('dashboard')"><div class="stat-label">Lightest day</div><div class="rec-val">${fmt(r.lowest_day.gallons, 0)}<span>gal</span></div><div class="rec-sub">${fmtDate(r.lowest_day.date)}</div></div>
-        <div class="rec good"><div class="stat-label">Longest streak</div><div class="rec-val">${r.longest_streak.days}<span>days under limit</span></div><div class="rec-sub">${r.longest_streak.start ? fmtDate(r.longest_streak.start) + ' → ' + fmtDate(r.longest_streak.end) : '—'}</div></div>
+        <div class="rec good"><div class="stat-label">Longest streak</div><div class="rec-val">${r.longest_streak.days}<span>days</span></div><div class="rec-sub">${r.longest_streak.start ? 'under limit · ' + fmtDate(r.longest_streak.start) + ' → ' + fmtDate(r.longest_streak.end) : 'under limit'}</div></div>
         <div class="rec good"><div class="stat-label">Leanest month</div><div class="rec-val">${r.best_month ? fmt(r.best_month.total, 0) : '—'}<span>gal</span></div><div class="rec-sub">${mon(r.best_month)}</div></div>
         <div class="rec bad"><div class="stat-label">Heaviest month</div><div class="rec-val">${r.worst_month ? fmt(r.worst_month.total, 0) : '—'}<span>gal</span></div><div class="rec-sub">${mon(r.worst_month)}</div></div>
         <div class="rec"><div class="stat-label">Lifetime</div><div class="rec-val">${fmt(r.total_gallons / 1000, 1)}<span>k gal</span></div><div class="rec-sub">${S.rate ? '≈ $' + fmt((r.total_gallons / 1000) * S.rate, 0) + ' at today’s rate' : equivalent(r.total_gallons)}</div></div>
@@ -483,82 +483,151 @@
   }
 
   // ── settings ────────────────────────────────────────────────────────────────
+  // One page, one Save bar. Field values and notification services are kept as a snapshot of
+  // what the server has; the bar shows whenever the form differs from it.
+  const SV = {
+    ntfy: ['ntfy', '#22d3ee', 'N', 'ntfys://ntfy.sh/your-topic', 'Add ?token=tk_… for a protected topic.'],
+    discord: ['Discord', '#8b5cf6', 'D', 'https://discord.com/api/webhooks/…', 'Server Settings → Integrations → Webhooks.'],
+    pushover: ['Pushover', '#60a5fa', 'P', 'pover://user-key@app-token', 'Your user key and an app token.'],
+    telegram: ['Telegram', '#38bdf8', 'T', 'tgram://bot-token/chat-id', 'Token from @BotFather and your chat ID.'],
+    gotify: ['Gotify', '#a3e635', 'G', 'gotifys://host/app-token', 'Your server and an app token.'],
+    email: ['Email', '#fbbf24', '@', 'mailtos://user:app-password@example.com', 'Use an app password, not your main one.'],
+    slack: ['Slack', '#f472b6', 'S', 'https://hooks.slack.com/services/…', 'An incoming webhook URL.'],
+    other: ['Other', '#8d97ad', '+', 'any Apprise URL', 'See the Apprise wiki for 100+ services.'],
+  };
+  const EV = [['threshold', 'High usage'], ['leak', 'Leak'], ['failure', 'Fetch failed']];
+  const FIELDS = ['threshold-input', 'water-rate', 'monthly-goal', 'fetch-time', 'retry-interval', 'max-retries'];
+  const N = { saved: { fields: {}, targets: '[]' }, targets: [], open: -1, status: {} };
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const fieldValues = () => Object.fromEntries(FIELDS.map((id) => [id, $(id) ? $(id).value : '']));
+
+  function settingsDirty() {
+    const f = fieldValues();
+    const changed = FIELDS.some((id) => String(f[id]) !== String(N.saved.fields[id] ?? '')) || JSON.stringify(N.targets) !== N.saved.targets;
+    $('savebar')?.classList.toggle('show', changed && S.currentTab === 'settings');
+    return changed;
+  }
+
   async function loadSettings() {
     try {
       const s = await api('/settings');
-      $('threshold-input').value = s.alert_threshold;
-      $('scrape-hour').value = s.scrape_hour; $('scrape-minute').value = s.scrape_minute;
-      $('max-retries').value = s.max_retries; $('retry-interval').value = s.retry_interval_minutes;
-      if ($('water-rate')) $('water-rate').value = s.water_rate || '';
-      if ($('monthly-goal')) $('monthly-goal').value = s.monthly_goal || '';
-      const nr = $('settings-next-run'); if (nr) nr.innerHTML = s.next_run_local ? `Next scheduled fetch <b>${esc(s.next_run_local)}</b>` : '';
-      const lo = $('logout-btn'); if (lo) lo.hidden = !s.auth_enabled;
-      const el = $('settings-info');
-      if (el) el.innerHTML = `
-        <div class="info-grid">
-          <div><div class="stat-label">Account</div><div class="info-val">${esc(s.account_number || '—')}</div></div>
-          <div><div class="stat-label">Meter</div><div class="info-val">${esc(s.meter_id || '—')}</div></div>
-          <div><div class="stat-label">Oldest record</div><div class="info-val">${s.oldest_dtm ? fmtDate(s.oldest_dtm) : '—'}</div></div>
-          <div><div class="stat-label">Daily fetch</div><div class="info-val">${String(s.scrape_hour).padStart(2, '0')}:${String(s.scrape_minute).padStart(2, '0')} ${esc(s.tz_abbr || '')}</div></div>
-        </div>`;
+      const set = (id, v) => { if ($(id)) $(id).value = v; };
+      set('threshold-input', s.alert_threshold ?? '');
+      set('water-rate', s.water_rate || '');
+      set('monthly-goal', s.monthly_goal || '');
+      set('fetch-time', `${pad2(s.scrape_hour ?? 6)}:${pad2(s.scrape_minute ?? 0)}`);
+      set('retry-interval', s.retry_interval_minutes ?? '');
+      set('max-retries', s.max_retries ?? '');
+      N.saved.fields = fieldValues();
+      const txt = (id, v) => { if ($(id)) $(id).textContent = v; };
+      txt('acct-number', s.account_number || '—');
+      txt('acct-meter', s.meter_id || '—');
+      txt('acct-oldest', s.oldest_dtm ? fmtDate(s.oldest_dtm) : '—');
+      txt('acct-history', s.oldest_dtm ? 'Oldest day on record.' : 'Fills in after the first fetch.');
+      txt('acct-tz', `${s.timezone || ''}${s.tz_abbr ? ` (${s.tz_abbr})` : ''}` || '—');
+      const row = $('signin-row'); if (row) row.hidden = !s.auth_enabled;
+      if (s.auth_enabled && $('signin-user')) $('signin-user').innerHTML = `Signed in as <b>${esc(s.dashboard_user || '')}</b>. Sessions last 30 days.`;
+      const nr = $('settings-next-run'); if (nr) nr.innerHTML = s.next_run_local ? `Next: <b>${esc(s.next_run_local)}</b>` : '';
+      settingsDirty();
     } catch (e) { console.warn(e); }
   }
-  async function saveSchedule() {
-    const hour = parseInt($('scrape-hour').value), minute = parseInt($('scrape-minute').value);
-    if (isNaN(hour) || isNaN(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return toast('Enter a valid hour (0–23) and minute (0–59).', 'warn');
-    const d = await (await post('/settings', { scrape_hour: hour, scrape_minute: minute })).json();
-    if (d.error) return toast(d.error, 'warn');
-    toast(`${d.message} Next run ${d.next_run_local}.`, 'good'); loadSettings();
-  }
-  async function saveRetrySettings() {
-    const retries = parseInt($('max-retries').value), interval = parseInt($('retry-interval').value);
-    if (isNaN(retries) || isNaN(interval) || retries < 1 || retries > 50 || interval < 1 || interval > 120) return toast('Retries must be 1–50 and the interval 1–120 minutes.', 'warn');
-    const d = await (await post('/settings', { max_retries: retries, retry_interval_minutes: interval })).json();
-    if (d.error) return toast(d.error, 'warn');
-    toast(d.message, 'good'); loadSettings();
-  }
-  async function saveThreshold() {
-    const val = parseFloat($('threshold-input').value);
-    if (!val || val <= 0) return toast('Enter a valid threshold.', 'warn');
-    const d = await (await post('/settings', { alert_threshold: val })).json();
-    if (d.error) return toast(d.error, 'warn');
-    toast(`Threshold is now ${fmt(val, 0)} gal/day.`, 'good'); loadSettings(); loadSummary(); loadDaily(S.currentRange);
-  }
-  async function saveBudget() {
-    const rate = parseFloat($('water-rate').value) || 0, goal = parseFloat($('monthly-goal').value) || 0;
-    const d = await (await post('/settings', { water_rate: rate, monthly_goal: goal })).json();
-    if (d.error) return toast(d.error, 'warn');
-    toast('Budget settings saved.', 'good'); loadSummary(); loadMonthly();
-  }
+
   async function loadNotifications() {
     try {
       const n = await api('/settings/notifications');
-      $('ntfy-url').value = n.ntfy_url || ''; $('ntfy-token').value = n.ntfy_token || '';
-      $('ntfy-threshold').checked = !!n.ntfy_notify_threshold; $('ntfy-failure').checked = !!n.ntfy_notify_failure;
-      $('discord-url').value = n.discord_url || '';
-      $('discord-threshold').checked = !!n.discord_notify_threshold; $('discord-failure').checked = !!n.discord_notify_failure;
-      if ($('ntfy-leak')) $('ntfy-leak').checked = !!n.ntfy_notify_leak;
-      if ($('discord-leak')) $('discord-leak').checked = !!n.discord_notify_leak;
+      N.targets = (n.targets || []).map((t) => ({ service: SV[t.service] ? t.service : 'other', label: t.label || '', url: t.url || '', events: EV.map(([k]) => k).filter((k) => (Array.isArray(t.events) ? t.events.includes(k) : t.events?.[k])) }));
+      N.saved.targets = JSON.stringify(N.targets); N.open = -1; N.status = {};
+      renderServices(); settingsDirty();
     } catch (e) { console.warn(e); }
   }
-  async function saveNotifications() {
-    const payload = {
-      ntfy_url: $('ntfy-url').value.trim(), ntfy_token: $('ntfy-token').value.trim(),
-      ntfy_notify_threshold: $('ntfy-threshold').checked, ntfy_notify_failure: $('ntfy-failure').checked,
-      discord_url: $('discord-url').value.trim(),
-      discord_notify_threshold: $('discord-threshold').checked, discord_notify_failure: $('discord-failure').checked,
-      ntfy_notify_leak: !!$('ntfy-leak')?.checked, discord_notify_leak: !!$('discord-leak')?.checked,
-    };
-    const d = await (await post('/settings/notifications', payload)).json();
-    toast(d.error ? d.error : 'Notification settings saved.', d.error ? 'warn' : 'good');
+
+  function renderServices() {
+    const list = $('svc-list'); if (!list) return;
+    if (!N.targets.length) {
+      list.innerHTML = '<div class="srow"><div><div class="t">No services yet</div><div class="d">Use <b>+ Add service</b> to get alerts on your phone or in chat.</div></div><span></span></div>';
+      return;
+    }
+    list.innerHTML = N.targets.map((t, i) => {
+      const [name, color, letter, ph, hint] = SV[t.service];
+      const st = N.status[i];
+      const sub = st ? `<div class="svc-u ${st.ok ? 'ok' : 'bad'}">${esc(st.msg)}</div>` : `<div class="svc-u">${esc(t.url || 'No URL yet — click to set it up')}</div>`;
+      const pills = EV.map(([k, lbl]) => `<button type="button" class="pill${t.events.includes(k) ? ' on' : ''}" onclick="event.stopPropagation();WaterApp.svcToggleEvent(${i},'${k}')">${lbl}</button>`).join('');
+      const edit = N.open === i ? `<div class="svc-edit" onclick="event.stopPropagation()">
+          <label class="in"><input data-i="${i}" data-k="url" placeholder="${esc(ph)}" value="${esc(t.url)}" spellcheck="false" autocapitalize="none" oninput="WaterApp.svcInput(this)"></label>
+          <div class="row2"><label class="in" style="width:auto;flex:1"><input data-i="${i}" data-k="label" maxlength="40" placeholder="Label (optional)" value="${esc(t.label)}" oninput="WaterApp.svcInput(this)"></label>
+          <span class="hint">${esc(hint)}</span><button type="button" class="lnk" onclick="WaterApp.svcRemove(${i})">Remove</button></div></div>` : '';
+      return `<div class="svc-row" onclick="WaterApp.svcOpen(${i})">
+          <span class="ico" style="background:${color}">${letter}</span>
+          <div style="min-width:0"><div class="svc-n">${esc(name)}${t.label ? ` <span>· ${esc(t.label)}</span>` : ''}</div>${sub}</div>
+          <div class="pills">${pills}</div>
+          <button type="button" class="btn sm" onclick="event.stopPropagation();WaterApp.svcTest(${i},this)">Test</button>
+        </div>${edit}`;
+    }).join('');
   }
-  async function testNotification(service) {
-    toast(`Sending ${service} test…`);
+  function svcOpen(i) { N.open = N.open === i ? -1 : i; renderServices(); if (N.open === i) focusUrl(i); }
+  function focusUrl(i) { const el = document.querySelector(`#svc-list input[data-i="${i}"][data-k="url"]`); if (el && !el.value) el.focus(); }
+  function svcInput(el) { const t = N.targets[+el.dataset.i]; if (!t) return; t[el.dataset.k] = el.value; delete N.status[+el.dataset.i]; settingsDirty(); }
+  function svcToggleEvent(i, k) { const t = N.targets[i]; const on = t.events.includes(k) ? t.events.filter((e) => e !== k) : [...t.events, k]; t.events = EV.map(([e]) => e).filter((e) => on.includes(e)); renderServices(); settingsDirty(); }
+  function svcRemove(i) { N.targets.splice(i, 1); N.status = {}; N.open = -1; renderServices(); settingsDirty(); }
+  function svcAdd(service) {
+    $('svc-menu')?.classList.remove('open');
+    N.targets.push({ service, label: '', url: '', events: EV.map(([k]) => k) });
+    N.open = N.targets.length - 1; renderServices(); focusUrl(N.open); settingsDirty();
+  }
+  function toggleAddMenu(ev) {
+    ev.stopPropagation();
+    const m = $('svc-menu'); if (!m) return;
+    if (!m.innerHTML) m.innerHTML = Object.entries(SV).map(([k, [name, color, letter]]) => `<button type="button" onclick="WaterApp.svcAdd('${k}')"><span class="ico" style="background:${color}">${letter}</span>${name}</button>`).join('');
+    m.classList.toggle('open');
+  }
+  document.addEventListener('click', () => $('svc-menu')?.classList.remove('open'));
+  async function svcTest(i, btn) {
+    const t = N.targets[i]; if (!t) return;
+    if (!t.url.trim()) { N.open = i; renderServices(); focusUrl(i); return toast('Enter a URL first.', 'warn'); }
+    btn.disabled = true; btn.textContent = 'Sending…';
     try {
-      const d = await (await post('/settings/notifications/test', { service })).json();
-      toast(d.error ? `${service} test failed: ${d.error}` : `${service} test sent.`, d.error ? 'warn' : 'good');
-    } catch (e) { toast(`${service} test error: ${e.message}`, 'warn'); }
+      const d = await (await post('/settings/notifications/test', { url: t.url })).json();
+      N.status[i] = d.error ? { ok: false, msg: d.error } : { ok: true, msg: 'Test sent — check your device.' };
+    } catch (e) { N.status[i] = { ok: false, msg: e.message }; }
+    renderServices();
   }
+
+  function discardSettings() { loadSettings(); loadNotifications(); }
+  async function saveAllSettings() {
+    const btn = $('save-all-btn'); const f = fieldValues(); const was = N.saved.fields;
+    const body = {};
+    const changed = (id) => String(f[id]) !== String(was[id] ?? '');
+    if (changed('threshold-input')) body.alert_threshold = f['threshold-input'];
+    if (changed('water-rate')) body.water_rate = f['water-rate'] || 0;
+    if (changed('monthly-goal')) body.monthly_goal = f['monthly-goal'] || 0;
+    if (changed('retry-interval')) body.retry_interval_minutes = f['retry-interval'];
+    if (changed('max-retries')) body.max_retries = f['max-retries'];
+    if (changed('fetch-time')) {
+      const m = /^(\d{1,2}):(\d{2})/.exec(f['fetch-time'] || '');
+      if (!m) return toast('Pick a fetch time.', 'warn');
+      body.scrape_hour = +m[1]; body.scrape_minute = +m[2];
+    }
+    const targetsChanged = JSON.stringify(N.targets) !== N.saved.targets;
+    if (btn) btn.disabled = true;
+    try {
+      if (targetsChanged) {   // check services first so a bad URL doesn't leave a half-saved page
+        const r = await post('/settings/notifications', { targets: N.targets }); const d = await r.json();
+        if (!r.ok || d.error) return toast(d.error || 'Could not save notifications.', 'warn');
+        N.saved.targets = JSON.stringify(N.targets);
+      }
+      let msg = 'Settings saved.';
+      if (Object.keys(body).length) {
+        const r = await post('/settings', body); const d = await r.json();
+        if (!r.ok || d.error) return toast(d.error || 'Could not save settings.', 'warn');
+        if ('scrape_hour' in body && d.next_run_local) msg += ` Next fetch ${d.next_run_local}.`;
+        await loadSettings();
+        loadSummary(); loadDaily(S.currentRange); loadMonthly(); S.insightsLoaded = false;
+      }
+      toast(msg, 'good'); settingsDirty();
+    } catch (e) { toast(`Save failed: ${e.message}`, 'warn'); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  FIELDS.forEach((id) => $(id)?.addEventListener('input', settingsDirty));
 
   // ── insights ────────────────────────────────────────────────────────────────
   async function loadInsights() {
@@ -656,7 +725,7 @@
     document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name || t === btn));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
     if (name === 'insights' && !S.insightsLoaded) loadInsights();
-    if (name === 'settings') { loadSettings(); loadNotifications(); }
+    if (name === 'settings') { loadSettings(); loadNotifications(); } else $('savebar')?.classList.remove('show');
     skin.hooks.onTab?.(name);
   }
   async function loadDashboard() {
@@ -675,6 +744,6 @@
   window.WaterApp = { init, state: S, api, fmt, fmtDate, fmtDateShort, fmtTime, sparkline, deltaChip, toast, equivalent,
     switchTab, setRange, backToDaily, loadHourlyChart, loadDashboard, loadInsights, loadSummary, loadDaily,
     toggleMonths, triggerScrape, triggerBackfill, triggerHourlyBackfill, clearLogs, deleteLog,
-    saveSchedule, saveRetrySettings, saveThreshold, saveBudget, saveNotifications, testNotification, loadSettings, loadNotifications,
+    loadSettings, loadNotifications, saveAllSettings, discardSettings, toggleAddMenu, svcAdd, svcOpen, svcInput, svcToggleEvent, svcRemove, svcTest,
     loadLeakWatch, loadPatternMap, loadRecords };
 })();

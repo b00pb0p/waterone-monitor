@@ -166,6 +166,7 @@ def init_db():
             usage_date TEXT PRIMARY KEY NOT NULL,
             avg_temp   REAL)""")
         conn.commit()
+    migrate_notifications()
     log.info("Database ready.")
 
 LEAK_FLOOR_GPH = 2.0        # an overnight hour below this is just meter noise, never evidence of a leak
@@ -215,56 +216,66 @@ def save_weather(conn, records):
 def fmt_gallons(n):
     return f"{n:,.0f}"
 
-def send_notifications(event: str, message: str, title: str = "WaterOne Monitor"):
-    """Send notifications for a given event if configured and enabled."""
+NOTIFY_EVENTS = ("threshold", "leak", "failure")
+NOTIFY_SERVICES = ("ntfy", "discord", "pushover", "telegram", "gotify", "email", "slack", "other")
+
+def _cfg():
+    with get_db() as conn:
+        return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config").fetchall()}
+
+def _targets(cfg=None):
+    """Notification targets: [{"service", "label", "url", "events": {event: bool}}]."""
+    import json
     try:
-        import urllib.request as _ur, json as _json, ssl as _ssl
-        _ctx = _ssl.create_default_context()
-        with get_db() as conn:
-            rows = conn.execute("SELECT key, value FROM config").fetchall()
-        cfg = {r["key"]: r["value"] for r in rows}
+        t = json.loads((cfg or _cfg()).get("notify_targets") or "[]")
+        return t if isinstance(t, list) else []
+    except ValueError:
+        return []
 
-        # Ntfy
-        ntfy_url       = cfg.get("ntfy_url", "")
-        ntfy_token     = cfg.get("ntfy_token", "")
-        ntfy_threshold = cfg.get("ntfy_notify_threshold", "0") == "1"
-        ntfy_failure   = cfg.get("ntfy_notify_failure",   "0") == "1"
-        ntfy_leak      = cfg.get("ntfy_notify_leak",      "0") == "1"
-        if ntfy_url:
-            if (event == "threshold" and ntfy_threshold) or (event == "failure" and ntfy_failure) or (event == "leak" and ntfy_leak):
-                try:
-                    # HTTP headers must be latin-1; ntfy accepts RFC 2047 encoding for anything else (emoji etc.)
-                    try:
-                        title.encode("latin-1"); ntfy_title = title
-                    except UnicodeEncodeError:
-                        import base64 as _b64
-                        ntfy_title = "=?UTF-8?B?" + _b64.b64encode(title.encode("utf-8")).decode("ascii") + "?="
-                    headers = {"Title": ntfy_title, "Priority": "high" if event=="failure" else "default"}
-                    if ntfy_token: headers["Authorization"] = f"Bearer {ntfy_token}"
-                    req = _ur.Request(ntfy_url, data=message.encode("utf-8"), headers=headers)
-                    _ur.urlopen(req, timeout=10, context=_ctx)
-                    log.info(f"Ntfy notification sent: {event}")
-                except Exception as e:
-                    log.warning(f"Ntfy notification failed: {e}")
+def _save_targets(targets):
+    import json
+    with get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('notify_targets', ?)", (json.dumps(targets),))
+        conn.commit()
 
-        # Discord
-        discord_url       = cfg.get("discord_url", "")
-        discord_threshold = cfg.get("discord_notify_threshold", "0") == "1"
-        discord_failure   = cfg.get("discord_notify_failure",   "0") == "1"
-        discord_leak      = cfg.get("discord_notify_leak",      "0") == "1"
-        if discord_url:
-            if (event == "threshold" and discord_threshold) or (event == "failure" and discord_failure) or (event == "leak" and discord_leak):
-                try:
-                    color = 0xe05c1e if event == "threshold" else 0x22d3ee if event == "leak" else 0xff0000
-                    payload = _json.dumps({"embeds": [{"title": title, "description": message, "color": color}]}).encode("utf-8")
-                    req = _ur.Request(discord_url, data=payload, headers={
-                        "Content-Type": "application/json",
-                        "User-Agent": "WaterOneMonitor/1.0"
-                    })
-                    _ur.urlopen(req, timeout=10, context=_ctx)
-                    log.info(f"Discord notification sent: {event}")
-                except Exception as e:
-                    log.warning(f"Discord notification failed: {e}")
+def migrate_notifications():
+    """One-time move from the old ntfy/Discord settings to per-service Apprise targets,
+    keeping which events each service had switched on. Old keys are left in place."""
+    from urllib.parse import urlsplit, quote
+    cfg = _cfg()
+    if "notify_targets" in cfg:
+        return
+    targets = []
+    if cfg.get("ntfy_url"):
+        u = urlsplit(cfg["ntfy_url"].strip())
+        url = f"{'ntfys' if u.scheme == 'https' else 'ntfy'}://{u.netloc}{u.path}"
+        if cfg.get("ntfy_token"):
+            url += "?token=" + quote(cfg["ntfy_token"].strip(), safe="")
+        targets.append({"service": "ntfy", "label": "", "url": url,
+                        "events": {ev: cfg.get(f"ntfy_notify_{ev}") == "1" for ev in NOTIFY_EVENTS}})
+    if cfg.get("discord_url"):
+        targets.append({"service": "discord", "label": "", "url": cfg["discord_url"].strip(),   # Apprise takes webhook links as-is
+                        "events": {ev: cfg.get(f"discord_notify_{ev}") == "1" for ev in NOTIFY_EVENTS}})
+    _save_targets(targets)
+    if targets:
+        log.info(f"Moved {len(targets)} notification service(s) from the old ntfy/Discord settings to Apprise.")
+
+def _send_one(url, title, body, notify_type="info"):
+    import apprise
+    ap = apprise.Apprise()
+    return bool(ap.add(url) and ap.notify(title=title, body=body, notify_type=notify_type))
+
+def send_notifications(event: str, message: str, title: str = "WaterOne Monitor"):
+    """Send a notification for an event to every service that has that event switched on."""
+    try:
+        kind = {"failure": "failure", "threshold": "warning", "leak": "warning"}.get(event, "info")
+        for t in _targets():
+            if t.get("url") and t.get("events", {}).get(event):
+                name = t.get("label") or t.get("service", "service")
+                if _send_one(t["url"], title, message, kind):
+                    log.info(f"Notification sent: {event} -> {name}")
+                else:
+                    log.warning(f"Notification '{event}' to {name} failed.")
     except Exception as e:
         log.warning(f"Notification error: {e}")
 
@@ -628,40 +639,41 @@ def api_heatmap():
     avg_val = statistics.mean(data.values()) if data else 0
     return jsonify({"data": data, "max": max_val, "avg": round(avg_val,1), "threshold": ALERT_THRESHOLD})
 
+def run_backfill():
+    global _scrape_running
+    if not _scrape_lock.acquire(blocking=False): return
+    _scrape_running = True
+    try:
+        log.info("BACKFILL started.")
+        records = scrape_water_data(backfill=True)
+        if not records: raise Exception("No records returned.")
+        inserted = 0
+        with get_db() as conn:
+            for r in records:
+                conn.execute("INSERT OR REPLACE INTO usage (usage_date, gallons, fetched_at) VALUES (?, ?, ?)",
+                    (r["date"], r["gallons"], datetime.utcnow().isoformat()))
+                inserted += 1
+            save_weather(conn, records)
+            conn.execute("INSERT INTO scrape_log (run_at, success, message) VALUES (?, 1, ?)",
+                (datetime.utcnow().isoformat(), f"BACKFILL: inserted/updated {inserted} records."))
+            conn.commit()
+        log.info(f"Backfill complete - {inserted} records.")
+    except Exception as e:
+        log.error(f"Backfill failed: {e}")
+        try:
+            with get_db() as conn:
+                conn.execute("INSERT INTO scrape_log (run_at, success, message) VALUES (?, 0, ?)",
+                    (datetime.utcnow().isoformat(), f"BACKFILL FAILED: {e}"))
+                conn.commit()
+        except: pass
+    finally:
+        _scrape_running = False
+        _scrape_lock.release()
+
 @app.route("/api/backfill", methods=["POST"])
 def api_backfill():
     if _scrape_running:
         return jsonify({"message": "Scrape already in progress."}), 409
-    def run_backfill():
-        global _scrape_running
-        if not _scrape_lock.acquire(blocking=False): return
-        _scrape_running = True
-        try:
-            log.info("BACKFILL started.")
-            records = scrape_water_data(backfill=True)
-            if not records: raise Exception("No records returned.")
-            inserted = 0
-            with get_db() as conn:
-                for r in records:
-                    conn.execute("INSERT OR REPLACE INTO usage (usage_date, gallons, fetched_at) VALUES (?, ?, ?)",
-                        (r["date"], r["gallons"], datetime.utcnow().isoformat()))
-                    inserted += 1
-                save_weather(conn, records)
-                conn.execute("INSERT INTO scrape_log (run_at, success, message) VALUES (?, 1, ?)",
-                    (datetime.utcnow().isoformat(), f"BACKFILL: inserted/updated {inserted} records."))
-                conn.commit()
-            log.info(f"Backfill complete - {inserted} records.")
-        except Exception as e:
-            log.error(f"Backfill failed: {e}")
-            try:
-                with get_db() as conn:
-                    conn.execute("INSERT INTO scrape_log (run_at, success, message) VALUES (?, 0, ?)",
-                        (datetime.utcnow().isoformat(), f"BACKFILL FAILED: {e}"))
-                    conn.commit()
-            except: pass
-        finally:
-            _scrape_running = False
-            _scrape_lock.release()
     threading.Thread(target=run_backfill, daemon=True).start()
     return jsonify({"message": "Backfill started."}), 202
 
@@ -693,6 +705,7 @@ def api_settings_get():
         "account_number":         cfg.get("account_number", ""),
         "timezone":               TZ_NAME,
         "auth_enabled":           bool(DASHBOARD_PASSWORD),
+        "dashboard_user":         DASHBOARD_USER if DASHBOARD_PASSWORD else "",
         "tz_abbr":                tz_abbr(),
         "oldest_dtm":             oldest["d"] if oldest and oldest["d"] else "",
         "scrape_hour":            scrape_hour,
@@ -706,142 +719,103 @@ def api_settings_get():
 
 @app.route("/api/settings", methods=["POST"])
 def api_settings_post():
-    global ALERT_THRESHOLD
-    data = request.get_json()
-    if "alert_threshold" in data:
+    """Save any mix of settings in one request. Everything is checked first; nothing is saved
+    unless every provided value is valid."""
+    global ALERT_THRESHOLD, MAX_RETRIES, RETRY_INTERVAL_MINUTES
+    data = request.get_json() or {}
+    errors, cfg_updates = [], {}
+
+    def num(key, cast, lo, hi, msg):
         try:
-            val = float(data["alert_threshold"])
-            if val <= 0: raise ValueError
-            ALERT_THRESHOLD = val
-            with get_db() as conn:
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('alert_threshold_override', ?)", (str(val),))
-                conn.commit()
-            return jsonify({"message": f"Threshold updated to {val} gal.", "alert_threshold": val})
+            v = cast(data[key] if data[key] not in ("", None) else 0)
+            if not (lo <= v <= hi): raise ValueError
+            return v
         except (ValueError, TypeError):
-            return jsonify({"error": "Invalid threshold value."}), 400
-    if "scrape_hour" in data or "scrape_minute" in data:
-        try:
-            hour   = int(data.get("scrape_hour",   6))
-            minute = int(data.get("scrape_minute",  0))
-            if not (0 <= hour <= 23 and 0 <= minute <= 59): raise ValueError
-            scheduler.reschedule_job("daily_scrape", trigger="cron", hour=hour, minute=minute)
-            # Clear any pending retry jobs when schedule changes
-            for job in scheduler.get_jobs():
-                if job.id.startswith("retry_scrape_"):
-                    scheduler.remove_job(job.id)
-            with get_db() as conn:
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('scrape_hour', ?)",   (str(hour),))
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('scrape_minute', ?)", (str(minute),))
-                conn.commit()
-            job = scheduler.get_job("daily_scrape")
-            next_run = job.next_run_time.astimezone(LOCAL_TZ).strftime("%b %-d, %I:%M %p %Z") if job else "unknown"
-            return jsonify({"message": f"Scrape scheduled for {hour:02d}:{minute:02d} {tz_abbr()} daily.", "next_run_local": next_run})
-        except (ValueError, TypeError):
-            return jsonify({"error": "Invalid hour/minute values."}), 400
-    if "max_retries" in data or "retry_interval_minutes" in data:
-        global MAX_RETRIES, RETRY_INTERVAL_MINUTES
-        try:
-            retries  = int(data.get("max_retries",            MAX_RETRIES))
-            interval = int(data.get("retry_interval_minutes", RETRY_INTERVAL_MINUTES))
-            if not (1 <= retries <= 50 and 1 <= interval <= 120): raise ValueError
-            MAX_RETRIES = retries
-            RETRY_INTERVAL_MINUTES = interval
-            with get_db() as conn:
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('max_retries', ?)",            (str(retries),))
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES ('retry_interval_minutes', ?)", (str(interval),))
-                conn.commit()
-            return jsonify({"message": f"Retry settings updated: {retries} retries every {interval}m."})
-        except (ValueError, TypeError):
-            return jsonify({"error": "Invalid retry values (retries 1–50, interval 1–120 min)."}), 400
-    if "water_rate" in data or "monthly_goal" in data:
-        try:
-            updates = {}
-            if "water_rate" in data:
-                v = float(data["water_rate"] or 0)
-                if v < 0 or v > 1000: raise ValueError
-                updates["water_rate"] = v
-            if "monthly_goal" in data:
-                v = float(data["monthly_goal"] or 0)
-                if v < 0 or v > 1_000_000: raise ValueError
-                updates["monthly_goal"] = v
-            with get_db() as conn:
-                for k, v in updates.items():
-                    conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (k, str(v)))
-                conn.commit()
-            return jsonify({"message": "Budget settings saved.", **updates})
-        except (ValueError, TypeError):
-            return jsonify({"error": "Rate must be 0-1000 $/kgal and goal 0-1,000,000 gal."}), 400
-    return jsonify({"error": "No valid settings provided."}), 400
+            errors.append(msg)
+
+    threshold = num("alert_threshold", float, 1, 100_000, "Daily limit must be a positive number of gallons.") if "alert_threshold" in data else None
+    rate      = num("water_rate", float, 0, 1000, "Water rate must be between $0 and $1,000 per 1,000 gal.") if "water_rate" in data else None
+    goal      = num("monthly_goal", float, 0, 1_000_000, "Monthly goal must be between 0 and 1,000,000 gal.") if "monthly_goal" in data else None
+    hour      = num("scrape_hour", int, 0, 23, "Fetch time is not valid.") if "scrape_hour" in data else None
+    minute    = num("scrape_minute", int, 0, 59, "Fetch time is not valid.") if "scrape_minute" in data else None
+    retries   = num("max_retries", int, 1, 50, "Retries must be between 1 and 50.") if "max_retries" in data else None
+    interval  = num("retry_interval_minutes", int, 1, 120, "Retry interval must be 1 to 120 minutes.") if "retry_interval_minutes" in data else None
+    if errors:
+        return jsonify({"error": " ".join(dict.fromkeys(errors))}), 400
+    if not any(k in data for k in ("alert_threshold", "water_rate", "monthly_goal", "scrape_hour",
+                                   "scrape_minute", "max_retries", "retry_interval_minutes")):
+        return jsonify({"error": "No valid settings provided."}), 400
+
+    if threshold is not None:
+        ALERT_THRESHOLD = threshold; cfg_updates["alert_threshold_override"] = threshold
+    if rate is not None: cfg_updates["water_rate"] = rate
+    if goal is not None: cfg_updates["monthly_goal"] = goal
+    if retries is not None:
+        MAX_RETRIES = retries; cfg_updates["max_retries"] = retries
+    if interval is not None:
+        RETRY_INTERVAL_MINUTES = interval; cfg_updates["retry_interval_minutes"] = interval
+    if hour is not None or minute is not None:
+        cfg = _cfg()
+        hour = hour if hour is not None else int(cfg.get("scrape_hour", 6))
+        minute = minute if minute is not None else int(cfg.get("scrape_minute", 0))
+        scheduler.reschedule_job("daily_scrape", trigger="cron", hour=hour, minute=minute)
+        for job in scheduler.get_jobs():          # a new schedule cancels pending retries
+            if job.id.startswith("retry_scrape_"):
+                scheduler.remove_job(job.id)
+        cfg_updates["scrape_hour"], cfg_updates["scrape_minute"] = hour, minute
+    with get_db() as conn:
+        for k, v in cfg_updates.items():
+            conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (k, str(v)))
+        conn.commit()
+    job = scheduler.get_job("daily_scrape")
+    next_run = job.next_run_time.astimezone(LOCAL_TZ).strftime("%b %-d, %I:%M %p %Z") if job and job.next_run_time else None
+    return jsonify({"message": "Settings saved.", "next_run_local": next_run})
 
 @app.route("/api/settings/notifications", methods=["GET"])
 def api_notifications_get():
-    with get_db() as conn:
-        rows = conn.execute("SELECT key, value FROM config").fetchall()
-    cfg = {r["key"]: r["value"] for r in rows}
-    return jsonify({
-        "ntfy_url":                cfg.get("ntfy_url", ""),
-        "ntfy_token":              cfg.get("ntfy_token", ""),
-        "ntfy_notify_threshold":   cfg.get("ntfy_notify_threshold",   "0") == "1",
-        "ntfy_notify_failure":     cfg.get("ntfy_notify_failure",     "0") == "1",
-        "discord_url":             cfg.get("discord_url", ""),
-        "discord_notify_threshold": cfg.get("discord_notify_threshold", "0") == "1",
-        "discord_notify_failure":   cfg.get("discord_notify_failure",   "0") == "1",
-        "ntfy_notify_leak":         cfg.get("ntfy_notify_leak",         "0") == "1",
-        "discord_notify_leak":      cfg.get("discord_notify_leak",      "0") == "1",
-    })
+    return jsonify({"targets": _targets()})
+
+def _url_ok(url):
+    import apprise
+    return apprise.Apprise.instantiate(url) is not None
+
+def _events_dict(ev):
+    """Accept events as ["leak", ...] or {"leak": true, ...}."""
+    if isinstance(ev, dict):
+        return {e: bool(ev.get(e)) for e in NOTIFY_EVENTS}
+    on = set(ev) if isinstance(ev, list) else set()
+    return {e: e in on for e in NOTIFY_EVENTS}
 
 @app.route("/api/settings/notifications", methods=["POST"])
 def api_notifications_post():
-    data = request.get_json()
-    fields = ["ntfy_url","ntfy_token","ntfy_notify_threshold","ntfy_notify_failure","ntfy_notify_leak",
-              "discord_url","discord_notify_threshold","discord_notify_failure","discord_notify_leak"]
-    with get_db() as conn:
-        for field in fields:
-            if field in data:
-                val = data[field]
-                if isinstance(val, bool): val = "1" if val else "0"
-                conn.execute("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", (field, str(val)))
-        conn.commit()
-    return jsonify({"message": "Notification settings saved."})
+    data = request.get_json() or {}
+    clean = []
+    for t in data.get("targets") or []:
+        if not isinstance(t, dict):
+            continue
+        url = str(t.get("url") or "").strip()
+        service = t.get("service") if t.get("service") in NOTIFY_SERVICES else "other"
+        name = str(t.get("label") or "").strip()[:40] or service.capitalize()
+        if not url:
+            return jsonify({"error": f"{name}: add its URL, or remove it."}), 400
+        if not _url_ok(url):
+            return jsonify({"error": f"{name}: that URL isn't one Apprise recognizes."}), 400
+        clean.append({"service": service, "label": str(t.get("label") or "").strip()[:40], "url": url,
+                      "events": _events_dict(t.get("events"))})
+    _save_targets(clean)
+    return jsonify({"message": "Notifications saved."})
 
 @app.route("/api/settings/notifications/test", methods=["POST"])
 def api_notifications_test():
-    import urllib.request as _ur, ssl as _ssl, json as _json
-    data = request.get_json()
-    service = data.get("service")
-    _ctx = _ssl.create_default_context()
-    if service == "ntfy":
-        with get_db() as conn:
-            row = conn.execute("SELECT value FROM config WHERE key='ntfy_url'").fetchone()
-        url = row["value"] if row else ""
-        if not url: return jsonify({"error": "No Ntfy URL configured."}), 400
-        try:
-            with get_db() as _tc:
-                _tok = _tc.execute("SELECT value FROM config WHERE key='ntfy_token'").fetchone()
-            ntfy_headers = {"Title": "WaterOne Test", "Priority": "default"}
-            if _tok and _tok["value"]: ntfy_headers["Authorization"] = f"Bearer {_tok['value']}"
-            req = _ur.Request(url, data=b"WaterOne Monitor test notification", headers=ntfy_headers)
-            _ur.urlopen(req, timeout=10, context=_ctx)
-            return jsonify({"message": "Ntfy test sent."})
-        except Exception as e:
-            return jsonify({"error": str(e)}), 500
-    elif service == "discord":
-        with get_db() as conn:
-            row = conn.execute("SELECT value FROM config WHERE key='discord_url'").fetchone()
-        url = row["value"] if row else ""
-        if not url: return jsonify({"error": "No Discord URL configured."}), 400
-        try:
-            payload = _json.dumps({"embeds": [{"title": "WaterOne Test",
-                "description": "WaterOne Monitor test notification", "color": 0x1e9de0}]}).encode("utf-8")
-            req = _ur.Request(url, data=payload, headers={
-                "Content-Type": "application/json",
-                "User-Agent": "WaterOneMonitor/1.0"
-            })
-            _ur.urlopen(req, timeout=10, context=_ctx)
-            return jsonify({"message": "Discord test sent."})
-        except Exception as e:
-            return jsonify({"error": str(e)}), 500
-    return jsonify({"error": "Unknown service."}), 400
+    # Tests one URL as typed in the form, saved or not.
+    url = str((request.get_json() or {}).get("url") or "").strip()
+    if not url:
+        return jsonify({"error": "Add a URL first."}), 400
+    if not _url_ok(url):
+        return jsonify({"error": "That URL isn't one Apprise recognizes."}), 400
+    if not _send_one(url, "WaterOne Monitor test", "Test notification from WaterOne Monitor."):
+        return jsonify({"error": "Sending failed. Check the URL; the log has details."}), 502
+    return jsonify({"message": "Test sent."})
 
 @app.route("/api/logs/<int:log_id>", methods=["DELETE"])
 def api_delete_log(log_id):
@@ -932,7 +906,8 @@ if __name__ == "__main__":
         with get_db() as conn:
             count = conn.execute("SELECT COUNT(*) as c FROM usage").fetchone()["c"]
         if count == 0:
-            log.info("Empty database detected — triggering initial scrape...")
+            log.info("Empty database detected — triggering initial scrape, then a history backfill...")
             run_scrape()
+            run_backfill()
     threading.Thread(target=_check_and_scrape, daemon=True).start()
     app.run(host="0.0.0.0", port=5000, debug=False)
