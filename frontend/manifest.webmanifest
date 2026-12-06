@@ -1,0 +1,12 @@
+{
+  "name": "WaterOne Monitor",
+  "short_name": "WaterOne",
+  "description": "Daily and hourly water usage, leak watch, and alerts for your WaterOne account.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070a12",
+  "theme_color": "#070a12",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

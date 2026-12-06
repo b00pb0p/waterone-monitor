@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>WaterOne Monitor</title>
+<meta name="theme-color" content="#070a12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;400;500;600;700&family=Albert+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+@property --p{syntax:'<number>';inherits:false;initial-value:0}
+:root{
+  --void:#070a12;--glass:rgba(255,255,255,.04);--glass2:rgba(255,255,255,.07);--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);
+  --text:#e9edf5;--dim:#8d97ad;--faint:#59637a;
+  --cyan:#22d3ee;--cyan-dim:rgba(34,211,238,.18);--violet:#8b5cf6;--magenta:#f472b6;--lime:#a3e635;--coral:#fb7185;--coral-dim:rgba(251,113,133,.2);--amber:#fbbf24;--amber-dim:rgba(251,191,36,.18);
+  --display:'Unbounded',sans-serif;--body:'Albert Sans',system-ui,sans-serif;--mono:'JetBrains Mono',monospace;
+  --r:22px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{font-size:16px}
+body{background:var(--void);color:var(--text);font-family:var(--body);min-height:100vh;overflow-x:hidden;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+/* aurora + dots */
+.aurora{position:fixed;inset:-20%;z-index:0;pointer-events:none;transform:translateZ(0);will-change:transform;filter:blur(120px) saturate(1.2);opacity:.28}
+.aurora i{position:absolute;border-radius:50%;animation:swirl 30s ease-in-out infinite alternate}
+.aurora .c{width:40vw;height:40vw;background:var(--cyan);left:0;top:0}
+.aurora .v{width:42vw;height:42vw;background:var(--violet);right:0;top:20%;animation-delay:-10s}
+.aurora .m{width:30vw;height:30vw;background:var(--magenta);left:35%;bottom:0;animation-delay:-20s;opacity:.5}
+@keyframes swirl{from{transform:translate(0,0) rotate(0)}to{transform:translate(8vw,6vh) rotate(40deg)}}
+.dots{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.12) 1px,transparent 1px);background-size:28px 28px;mask-image:radial-gradient(ellipse at 50% 0%,#000 30%,transparent 75%)}
+.page{position:relative;z-index:1;max-width:1360px;margin:0 auto;padding:1.5rem 1.5rem 4rem}
+
+/* top bar */
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:.25rem 0 1.5rem}
+.brand{display:flex;align-items:center;gap:.9rem}
+.brand img{width:40px;height:40px;filter:drop-shadow(0 0 14px var(--cyan-dim))}
+.brand h1{font-family:var(--display);font-weight:600;font-size:1.35rem;letter-spacing:-.01em;background:linear-gradient(90deg,#fff,var(--cyan) 50%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent;background-size:200% 100%;animation:shimmer 8s linear infinite}
+@keyframes shimmer{to{background-position:200% 0}}
+.brand .meta{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin-top:.35rem;letter-spacing:.02em}
+.actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.btn{font-family:var(--body);font-weight:600;font-size:.82rem;padding:.55rem 1rem;border-radius:12px;border:1px solid var(--line2);background:var(--glass2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:.5rem;transition:all .15s;text-decoration:none}
+.btn:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.3);transform:translateY(-1px)}
+.btn:disabled{opacity:.5;cursor:default;transform:none}
+.btn.primary{background:linear-gradient(135deg,var(--cyan),var(--violet));border:none;color:#06101a;box-shadow:0 8px 24px -10px var(--cyan)}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.working svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.status{display:inline-flex;align-items:center;gap:.5rem;padding:.5rem .85rem;border-radius:999px;border:1px solid var(--line);background:var(--glass);font-family:var(--mono);font-size:.72rem;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.status-dot.ok{background:var(--lime);box-shadow:0 0 12px var(--lime)}
+.status-dot.busy{background:var(--cyan);box-shadow:0 0 12px var(--cyan);animation:pulse 1s infinite}
+.status-dot.error{background:var(--coral);box-shadow:0 0 12px var(--coral)}
+.status-dot.stale{background:var(--amber);box-shadow:0 0 12px var(--amber)}
+body[data-status=stale] .status{border-color:rgba(251,191,36,.4);color:var(--amber)}
+@keyframes pulse{50%{opacity:.3}}
+
+/* nav */
+.nav{display:flex;gap:1.5rem;border-bottom:1px solid var(--line);margin-bottom:1.5rem}
+.nav-tab{font-family:var(--display);font-weight:400;font-size:.78rem;letter-spacing:.04em;text-transform:uppercase;padding:.75rem 0;border:none;background:none;color:var(--dim);cursor:pointer;position:relative;transition:color .2s}
+.nav-tab::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:linear-gradient(90deg,var(--cyan),var(--magenta));transform:scaleX(0);transition:transform .25s;transform-origin:left}
+.nav-tab.active{color:#fff}.nav-tab.active::after{transform:scaleX(1)}
+.tab-panel{display:none}.tab-panel.active{display:block;animation:rise .45s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+/* tiles */
+.tile{position:relative;background:var(--glass);border:1px solid var(--line);border-radius:var(--r);padding:1.4rem;overflow:hidden;min-width:0;animation:rise .5s ease both}
+.tile::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,rgba(255,255,255,.18),transparent 40%,transparent 60%,rgba(34,211,238,.25));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.tile-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.panel-title,.tile-head h2{font-family:var(--display);font-weight:500;font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text)}
+.stat-label{font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.panel-foot{font-family:var(--mono);font-size:.68rem;color:var(--faint);margin-top:.75rem}.panel-foot b{color:var(--dim)}
+.empty-state{padding:1.25rem;text-align:center;color:var(--dim);font-size:.85rem}
+.delta{display:inline-flex;align-items:center;font-family:var(--mono);font-size:.68rem;font-weight:600;padding:.15rem .45rem;border-radius:6px;margin-left:.3rem}
+.delta-good{background:rgba(163,230,53,.15);color:var(--lime)}.delta-bad{background:var(--coral-dim);color:var(--coral)}
+.stat-hint{font-size:.72rem;color:var(--faint)}
+
+/* bento */
+.bento{display:grid;grid-template-columns:repeat(12,1fr);grid-auto-rows:auto;gap:1rem;margin-bottom:1rem}
+.gauge-tile{grid-column:span 4;grid-row:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.45rem}
+.stat-tile{grid-column:span 4}
+.ring{--p:0;position:relative;width:200px;height:200px;border-radius:50%;display:grid;place-items:center;margin-bottom:.4rem;
+  background:conic-gradient(from -90deg,var(--ring-c,var(--cyan)) calc(var(--p)*1%),rgba(255,255,255,.08) 0);transition:--p 1.2s cubic-bezier(.16,1,.3,1)}
+.ring::before{content:'';position:absolute;inset:14px;border-radius:50%;background:#0b0f1a;box-shadow:inset 0 0 40px rgba(0,0,0,.6)}
+.ring::after{content:'';position:absolute;inset:-6px;border-radius:50%;border:1px dashed var(--line2)}
+.ring-inner{position:relative;z-index:1}
+.ring-val{font-family:var(--display);font-weight:600;font-size:2.5rem;letter-spacing:-.03em;line-height:1}
+.ring-unit{font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-top:.35rem}
+.gauge-tile.alert .ring{--ring-c:var(--coral);box-shadow:0 0 60px -10px var(--coral)}
+.gauge-tile.good .ring{box-shadow:0 0 60px -14px var(--cyan)}
+.gauge-sub{font-size:.84rem;color:var(--dim)}.gauge-sub b{color:var(--text)}
+.stat-value{font-family:var(--display);font-weight:500;font-size:1.9rem;letter-spacing:-.02em;line-height:1.1;margin:.5rem 0 .3rem}
+.stat-value .stat-unit{font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-left:.4rem}
+.stat-foot{font-size:.78rem;color:var(--dim)}
+.spark{position:absolute;right:1.2rem;bottom:1.2rem;width:120px;height:34px}
+.spark-line{fill:none;stroke:var(--cyan);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 6px var(--cyan))}
+.spark-area{fill:var(--cyan-dim)}
+.pace-track{height:6px;border-radius:999px;background:rgba(255,255,255,.08);margin:.6rem 0 .4rem;overflow:hidden;position:relative}
+.pace-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--cyan),var(--violet))}
+.pace-fill.over{background:linear-gradient(90deg,var(--amber),var(--coral))}
+.pace-mark{position:absolute;top:-3px;width:2px;height:12px;background:#fff;opacity:.8}
+.chart-tile{grid-column:span 8}
+.months-tile{grid-column:span 4;display:flex;flex-direction:column}
+.months-tile #monthly-list{overflow:auto;max-height:520px;padding-right:.25rem;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.15) transparent}
+@media(min-width:1101px){.months-tile{contain:size}.months-tile #monthly-list{flex:1;min-height:0;max-height:none}}
+.more-btn{display:block;width:100%;margin-top:.4rem;padding:.45rem;border-radius:10px;border:1px dashed var(--line2);background:transparent;color:var(--dim);font-family:var(--mono);font-size:.68rem;cursor:pointer}
+.more-btn:hover{color:var(--text);border-color:rgba(255,255,255,.3)}
+.leak-tile{grid-column:span 4}
+.alerts-tile{grid-column:span 4}
+.log-tile{grid-column:span 4}
+.pattern-tile{grid-column:span 12}
+.chart-wrap{height:300px;position:relative}
+.range-tabs{display:inline-flex;gap:.2rem;padding:.2rem;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.range-tab{font-family:var(--mono);font-size:.7rem;font-weight:600;padding:.35rem .7rem;border-radius:8px;border:none;background:transparent;color:var(--dim);cursor:pointer;transition:all .15s}
+.range-tab.active{background:var(--cyan);color:#06101a}
+.temp-legend{display:none;align-items:center;gap:.4rem;font-family:var(--mono);font-size:.64rem;color:var(--amber)}
+.temp-legend i{width:16px;height:2px;background:var(--amber);border-radius:2px}
+#hourly-note{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin-top:.75rem}#hourly-note:empty{display:none}
+#hourly-note b{color:var(--text)}.note-warn{color:var(--coral)}
+.month-row{position:relative;display:grid;grid-template-columns:1fr auto;align-items:center;gap:.75rem;padding:.7rem .9rem;border-radius:12px;margin-bottom:.45rem;overflow:hidden;border:1px solid var(--line)}
+.month-bar{position:absolute;left:0;top:0;bottom:0;width:var(--pct);background:linear-gradient(90deg,rgba(34,211,238,.28),rgba(139,92,246,.18));transition:width 1s cubic-bezier(.16,1,.3,1)}
+.month-meta,.month-gallons{position:relative}
+.month-name{font-weight:700;font-size:.9rem}.month-year{color:var(--dim);font-weight:500;font-size:.75rem}
+.month-sub{font-family:var(--mono);font-size:.66rem;color:var(--dim);margin-top:.2rem}
+.month-gallons{font-family:var(--display);font-size:1.15rem;font-weight:500;text-align:right}
+.month-gallons span{font-family:var(--mono);font-size:.6rem;color:var(--dim);margin-left:.3rem;text-transform:uppercase}
+.month-cost{font-family:var(--mono);font-size:.68rem;color:var(--lime);margin-top:.1rem}
+.alert-row{display:grid;grid-template-columns:1fr auto auto;gap:.6rem;align-items:center;padding:.6rem .8rem;border-radius:12px;margin-bottom:.4rem;background:var(--coral-dim);border:1px solid rgba(251,113,133,.25);cursor:pointer;transition:transform .15s}
+.alert-row:hover{transform:translateX(3px)}
+.alert-date{font-weight:600;font-size:.82rem}.alert-gal{font-family:var(--mono);font-weight:600;color:var(--coral)}
+.alert-over{font-family:var(--mono);font-size:.64rem;padding:.15rem .4rem;border-radius:6px;background:rgba(251,113,133,.25);color:#fff}
+.log-row{display:grid;grid-template-columns:110px 8px 1fr 22px;gap:.6rem;align-items:center;padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.76rem}
+.log-time{font-family:var(--mono);font-size:.68rem;color:var(--dim)}
+.log-dot{width:8px;height:8px;border-radius:50%;background:var(--lime);box-shadow:0 0 8px var(--lime)}.log-row.fail .log-dot{background:var(--coral);box-shadow:0 0 8px var(--coral)}
+.log-msg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.log-del{border:none;background:transparent;color:var(--faint);cursor:pointer;font-size:1rem;border-radius:6px}
+.log-del:hover{color:var(--coral);background:var(--coral-dim)}
+
+/* leak watch */
+.leak-badge{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;padding:.25rem .55rem;border-radius:999px;border:1px solid var(--line2);color:var(--dim)}
+.leak-badge.clear{color:var(--lime);border-color:rgba(163,230,53,.4);background:rgba(163,230,53,.1)}
+.leak-badge.watch{color:var(--amber);border-color:rgba(251,191,36,.4);background:var(--amber-dim)}
+.leak-badge.leak{color:#fff;background:var(--coral);border-color:var(--coral);animation:pulse 1.6s infinite}
+.leak-copy{font-size:.82rem;color:var(--dim);margin-bottom:.9rem;min-height:2.4em;line-height:1.45}.leak-copy b{color:var(--text)}
+.leak-strip{position:relative;display:grid;grid-template-columns:repeat(var(--cols,30),1fr);gap:3px;height:76px;align-items:end;padding-bottom:14px}
+.leak-line{position:absolute;left:0;right:0;border-top:1px dashed rgba(251,191,36,.6);margin-bottom:14px;pointer-events:none}
+.leak-night.raised i{background:var(--amber);opacity:.9}
+.leak-night{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;cursor:pointer}
+.leak-night i{display:block;width:100%;min-height:3px;border-radius:4px 4px 2px 2px;background:var(--lime);opacity:.55;transition:height .8s cubic-bezier(.16,1,.3,1)}
+.leak-night.flag i{background:var(--coral);opacity:1;box-shadow:0 0 10px var(--coral)}
+.leak-night.partial i{background:var(--faint)}
+.leak-night span{position:absolute;bottom:-14px;font-family:var(--mono);font-size:.55rem;color:var(--faint);white-space:nowrap}
+.leak-night{position:relative}
+.leak-night span.lead{color:var(--dim);font-weight:600}
+.leak-night:hover i{opacity:1}
+.foot-key{margin-top:1.1rem;padding-top:.9rem;border-top:1px solid var(--line);display:grid;gap:.7rem}
+.foot-sub{font-size:.78rem;color:var(--dim);line-height:1.5}
+.foot-legend{display:flex;flex-wrap:wrap;gap:.5rem 1.1rem;font-family:var(--mono);font-size:.64rem;letter-spacing:.03em;color:var(--dim)}
+.foot-legend span{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px}
+.sw.ok{background:var(--lime);opacity:.55}.sw.raised{background:var(--amber);opacity:.9}.sw.flag{background:var(--coral);box-shadow:0 0 6px var(--coral)}.sw.partial{background:var(--faint)}
+.foot-sub b{color:var(--text);font-weight:600}
+.foot-scale{display:inline-flex;align-items:center;gap:3px}.foot-scale .pm-cell{width:14px;height:10px}
+.sw.dow-hi{background:linear-gradient(180deg,var(--coral),var(--magenta))}
+.sw.line{width:16px;height:0;border-radius:0;border-top:1.5px dashed rgba(251,191,36,.8)}
+
+/* pattern map */
+.pm-head,.pm-row{display:grid;grid-template-columns:58px repeat(24,1fr);gap:3px;align-items:center;margin-bottom:3px}
+.pm-head b{font-family:var(--mono);font-size:.56rem;color:var(--faint);font-weight:500;text-align:center}
+.pm-date{font-family:var(--mono);font-size:.62rem;color:var(--dim);cursor:pointer;white-space:nowrap}
+.pm-date:hover{color:var(--cyan)}
+.pm-cell{display:block;height:16px;border-radius:3px;background:rgba(34,211,238,var(--a,0));border:1px solid rgba(255,255,255,.04)}
+
+/* insights */
+.ins{display:grid;grid-template-columns:repeat(12,1fr);gap:1rem;margin-bottom:1rem}
+.span4{grid-column:span 4}.span5{grid-column:span 5}.span7{grid-column:span 7}.span12{grid-column:span 12}
+.streak-number{font-family:var(--display);font-weight:600;font-size:4.2rem;letter-spacing:-.04em;line-height:1;margin:.6rem 0 .3rem}
+.streak-number span{font-family:var(--mono);font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-left:.5rem}
+.streak-number.good{color:var(--cyan);text-shadow:0 0 30px var(--cyan-dim)}.streak-number.bad{color:var(--coral)}
+.streak-label{font-size:.85rem;color:var(--dim)}
+.projection-big{font-family:var(--display);font-weight:500;font-size:2.1rem;letter-spacing:-.02em;margin:.6rem 0 .3rem}
+.projection-big span{font-family:var(--mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-left:.4rem}
+.projection-sub{font-size:.8rem;color:var(--dim)}
+.projection-track{height:8px;border-radius:999px;background:rgba(255,255,255,.08);margin:1rem 0 .5rem;overflow:hidden}
+.projection-fill{height:100%;background:linear-gradient(90deg,var(--cyan),var(--violet));box-shadow:0 0 14px var(--cyan);transition:width 1s cubic-bezier(.16,1,.3,1)}
+.projection-foot{display:flex;justify-content:space-between;font-family:var(--mono);font-size:.66rem;color:var(--dim)}
+.dow-bars{display:grid;grid-template-columns:repeat(7,1fr);gap:.5rem;height:140px;align-items:end;margin-top:1rem}
+.dow-col{display:flex;flex-direction:column;align-items:center;height:100%}
+.dow-val{font-family:var(--mono);font-size:.66rem;color:var(--dim);margin-bottom:.3rem}
+.dow-track{flex:1;width:100%;display:flex;align-items:flex-end;background:rgba(255,255,255,.05);border-radius:8px;overflow:hidden}
+.dow-fill{width:100%;background:linear-gradient(180deg,var(--cyan),var(--violet));border-radius:8px 8px 0 0;transition:height 1s cubic-bezier(.16,1,.3,1)}
+.dow-col.high .dow-fill{background:linear-gradient(180deg,var(--coral),var(--magenta))}
+.dow-label{font-family:var(--mono);font-size:.66rem;margin-top:.4rem;color:var(--dim)}
+.yoy-wrap{height:260px;position:relative}
+.hm-head{display:grid;grid-template-columns:repeat(7,1fr);gap:.4rem;margin-bottom:.4rem}
+.hm-head span{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);text-align:center}
+.hm-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:.4rem}
+.hm-cell{aspect-ratio:1.7;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;transition:transform .15s,box-shadow .15s}
+.hm-cell:hover{transform:scale(1.05);box-shadow:0 0 20px -6px var(--cyan)}
+.hm-cell.none{cursor:default;opacity:.4}
+.hm-cell.l1{background:rgba(34,211,238,.18)}.hm-cell.l2{background:rgba(34,211,238,.42)}.hm-cell.l3{background:rgba(34,211,238,.8);color:#06101a}.hm-cell.over{background:var(--coral);color:#fff;border-color:var(--coral)}
+.hm-day{font-family:var(--mono);font-size:.6rem;opacity:.7}.hm-val{font-family:var(--display);font-size:.9rem;font-weight:500}
+.hm-legend{display:flex;align-items:center;gap:.4rem;margin-top:.9rem;font-family:var(--mono);font-size:.64rem;color:var(--dim)}
+.hm-legend i.hm-cell{width:14px;height:14px;aspect-ratio:auto;border-radius:4px;cursor:default}
+.rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.75rem}
+.rec{padding:1rem;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.03);cursor:default}
+.rec .stat-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec[onclick]{cursor:pointer}.rec[onclick]:hover{border-color:var(--line2)}
+.rec-val{font-family:var(--display);font-weight:500;font-size:1.6rem;letter-spacing:-.02em;margin:.4rem 0 .2rem}
+.rec-val span{font-family:var(--mono);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);margin-left:.35rem}
+.rec.good .rec-val{color:var(--cyan)}.rec.bad .rec-val{color:var(--coral)}
+.rec-sub{font-family:var(--mono);font-size:.66rem;color:var(--dim)}
+
+/* settings */
+.settings{max-width:760px;margin:0 auto;display:grid;gap:1rem}
+.field{display:flex;flex-direction:column;gap:.4rem}
+.field input[type=text],.field input[type=number],.field input[type=password]{font-family:var(--mono);font-size:.9rem;padding:.65rem .85rem;border-radius:12px;border:1px solid var(--line2);background:rgba(0,0,0,.35);color:var(--text);outline:none;transition:all .15s;width:100%}
+.field input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px var(--cyan-dim)}
+.row{display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap}.row .field{flex:1;min-width:120px}
+.help{font-size:.8rem;color:var(--dim);line-height:1.5}
+.check{display:inline-flex;align-items:center;gap:.5rem;font-size:.82rem;color:var(--dim);cursor:pointer}.check input{accent-color:var(--cyan);width:15px;height:15px}
+.checks{display:flex;gap:1.25rem;flex-wrap:wrap}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1rem}
+.info-val{font-family:var(--mono);font-size:.95rem;margin-top:.3rem;color:var(--text)}
+.divider{height:1px;background:var(--line);margin:1.25rem 0}
+.sub-h{font-family:var(--display);font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem}
+#settings-next-run{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin-top:.5rem}#settings-next-run b{color:var(--text)}
+
+[hidden]{display:none!important}
+/* toasts */
+#toast-root{position:fixed;bottom:1.25rem;right:1.25rem;display:flex;flex-direction:column;gap:.5rem;z-index:50;pointer-events:none}
+.toast{background:rgba(20,24,38,.9);border:1px solid var(--line2);backdrop-filter:blur(12px);color:var(--text);padding:.7rem 1rem;border-radius:12px;font-size:.84rem;font-weight:500;opacity:0;transform:translateX(16px);transition:all .35s cubic-bezier(.16,1,.3,1)}
+.toast.show{opacity:1;transform:none}
+
+@media(max-width:1100px){.gauge-tile,.stat-tile,.alerts-tile,.log-tile,.leak-tile{grid-column:span 6}.chart-tile,.months-tile,.pattern-tile{grid-column:span 12}.leak-tile{grid-column:span 12}.months-tile #monthly-list{max-height:none}.gauge-tile{grid-row:span 1}.span4,.span5,.span7{grid-column:span 6}}
+@media(max-width:700px){html{font-size:14px}.page{padding:1rem 1rem 3rem}.bento,.ins{grid-template-columns:1fr}.gauge-tile,.stat-tile,.chart-tile,.months-tile,.alerts-tile,.log-tile,.leak-tile,.pattern-tile,.span4,.span5,.span7,.span12{grid-column:auto;grid-row:auto}.chart-wrap{height:240px}.actions .btn{flex:1;justify-content:center}.log-row{grid-template-columns:90px 8px 1fr 22px}.nav{gap:1rem;overflow-x:auto}.pm-head,.pm-row{grid-template-columns:44px repeat(24,1fr);gap:2px}.pm-date{font-size:.55rem}}
+</style>
+</head>
+<body>
+<div class="aurora"><i class="c"></i><i class="v"></i><i class="m"></i></div>
+<div class="dots"></div>
+
+<div class="page">
+<header>
+  <div class="brand">
+    <img src="/icon.svg" alt="">
+    <div>
+      <h1>WATERONE / RESERVOIR</h1>
+      <div class="meta" id="header-meta">loading…</div>
+    </div>
+  </div>
+  <div class="actions">
+    <div class="status"><span class="status-dot" id="status-dot"></span><span id="status-text">—</span></div>
+    <button class="btn primary" id="refresh-btn" onclick="WaterApp.triggerScrape()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Fetch now</button>
+    <button class="btn" id="backfill-btn" onclick="WaterApp.triggerBackfill()">Backfill history</button>
+    <button class="btn" id="backfill-hourly-btn" onclick="WaterApp.triggerHourlyBackfill()">Backfill hourly</button>
+  </div>
+</header>
+
+<nav class="nav">
+  <button class="nav-tab active" data-tab="dashboard" onclick="WaterApp.switchTab('dashboard',this)">Dashboard</button>
+  <button class="nav-tab" data-tab="insights" onclick="WaterApp.switchTab('insights',this)">Insights</button>
+  <button class="nav-tab" data-tab="settings" onclick="WaterApp.switchTab('settings',this)">Settings</button>
+</nav>
+
+<!-- DASHBOARD -->
+<section class="tab-panel active" id="tab-dashboard">
+  <div class="bento" id="stats-row"></div>
+  <div class="bento">
+    <div class="tile chart-tile">
+      <div class="tile-head">
+        <h2 id="chart-title">Daily usage</h2>
+        <span class="temp-legend" id="temp-legend"><i></i>avg temp °F</span>
+        <div id="range-controls" style="display:flex"><div class="range-tabs">
+          <button class="range-tab active" onclick="WaterApp.setRange(14,this)">14D</button>
+          <button class="range-tab" onclick="WaterApp.setRange(30,this)">30D</button>
+          <button class="range-tab" onclick="WaterApp.setRange(90,this)">90D</button>
+        </div></div>
+        <div id="back-controls" style="display:none"><button class="range-tab active" onclick="WaterApp.backToDaily()">← Daily</button></div>
+      </div>
+      <div class="chart-wrap"><canvas id="daily-chart"></canvas>
+        <div id="hourly-empty" style="display:none"><div class="empty-state">No hourly detail for this day yet. Run “Backfill hourly” to load it.</div></div>
+      </div>
+      <div id="hourly-note"></div>
+    </div>
+    <div class="tile months-tile"><div class="tile-head"><h2>Months</h2></div><div id="monthly-list"><div class="empty-state">Loading…</div></div></div>
+    <div class="tile leak-tile" id="leak-panel"><div class="empty-state">Loading…</div></div>
+    <div class="tile alerts-tile"><div class="tile-head"><h2>Over threshold</h2><span class="stat-hint" id="alert-range">Last 14 days</span></div><div id="alerts-list"><div class="empty-state">Loading…</div></div></div>
+    <div class="tile log-tile"><div class="tile-head"><h2>Fetch log</h2><button class="btn" style="padding:.3rem .7rem;font-size:.7rem" onclick="WaterApp.clearLogs()">Clear</button></div><div id="log-list"><div class="empty-state">Loading…</div></div></div>
+    <div class="tile pattern-tile"><div class="tile-head"><h2>When water flows</h2><span class="stat-hint">hour of day · last 14 days</span></div><div id="pattern-container"><div class="empty-state">Loading…</div></div></div>
+  </div>
+</section>
+
+<!-- INSIGHTS -->
+<section class="tab-panel" id="tab-insights">
+  <div class="ins">
+    <div class="tile span4" id="streak-panel"><div class="empty-state">Loading…</div></div>
+    <div class="tile span4" id="projection-panel"><div class="empty-state">Loading…</div></div>
+    <div class="tile span4" id="dow-panel"><div class="empty-state">Loading…</div></div>
+    <div class="tile span12" id="records-panel"><div class="empty-state">Loading…</div></div>
+    <div class="tile span5"><div class="tile-head"><h2>Anomalies</h2></div><div id="anomaly-list"><div class="empty-state">Loading…</div></div></div>
+    <div class="tile span7"><div class="tile-head"><h2>Year over year</h2></div><div class="yoy-wrap" id="yoy-wrap"><canvas id="yoy-chart"></canvas></div></div>
+    <div class="tile span12"><div class="tile-head"><h2>Last five weeks</h2><span class="stat-hint">click a day for hourly</span></div><div id="heatmap-container"><div class="empty-state">Loading…</div></div></div>
+  </div>
+</section>
+
+<!-- SETTINGS -->
+<section class="tab-panel" id="tab-settings">
+  <div class="settings">
+    <div class="tile"><div class="tile-head"><h2>Alert threshold</h2></div>
+      <div class="row"><div class="field"><span class="stat-label">Gallons per day</span><input id="threshold-input" type="number" min="1" step="1"></div><button class="btn primary" onclick="WaterApp.saveThreshold()">Save</button></div>
+      <p class="help" style="margin-top:.75rem">Days above this line are flagged across every view and trigger notifications if enabled.</p></div>
+    <div class="tile"><div class="tile-head"><h2>Budget &amp; cost</h2></div>
+      <p class="help" style="margin-bottom:1rem">Your water rate turns gallons into dollars across the dashboard. The monthly goal drives the pace tile. Leave either at 0 to hide it.</p>
+      <div class="row"><div class="field"><span class="stat-label">Rate ($ per 1,000 gal)</span><input id="water-rate" type="number" min="0" step="0.01" placeholder="e.g. 6.45"></div><div class="field"><span class="stat-label">Monthly goal (gal)</span><input id="monthly-goal" type="number" min="0" step="100" placeholder="e.g. 6000"></div><button class="btn primary" onclick="WaterApp.saveBudget()">Save</button></div></div>
+    <div class="tile"><div class="tile-head"><h2>Account</h2><a class="btn" id="logout-btn" href="/logout" hidden>Sign out</a></div><div id="settings-info"><div class="empty-state">Loading…</div></div></div>
+    <div class="tile"><div class="tile-head"><h2>Schedule</h2></div>
+      <p class="help" style="margin-bottom:1rem">WaterOne posts yesterday's reading the next morning. Fetch after that.</p>
+      <div class="row"><div class="field"><span class="stat-label">Hour (0–23)</span><input id="scrape-hour" type="number" min="0" max="23"></div><div class="field"><span class="stat-label">Minute</span><input id="scrape-minute" type="number" min="0" max="59"></div><button class="btn primary" onclick="WaterApp.saveSchedule()">Save</button></div>
+      <div id="settings-next-run"></div>
+      <div class="divider"></div>
+      <p class="help" style="margin-bottom:1rem">If yesterday is missing after a fetch, retry automatically.</p>
+      <div class="row"><div class="field"><span class="stat-label">Max retries</span><input id="max-retries" type="number" min="1" max="50"></div><div class="field"><span class="stat-label">Every (minutes)</span><input id="retry-interval" type="number" min="1" max="120"></div><button class="btn primary" onclick="WaterApp.saveRetrySettings()">Save</button></div></div>
+    <div class="tile"><div class="tile-head"><h2>Notifications</h2></div>
+      <div class="sub-h"><span>Ntfy</span><button class="btn" style="padding:.3rem .7rem;font-size:.7rem" onclick="WaterApp.testNotification('ntfy')">Send test</button></div>
+      <div class="field" style="margin-bottom:.6rem"><span class="stat-label">Topic URL</span><input id="ntfy-url" type="text" placeholder="https://ntfy.sh/your-topic"></div>
+      <div class="field" style="margin-bottom:.75rem"><span class="stat-label">Access token (optional)</span><input id="ntfy-token" type="password" placeholder="tk_…"></div>
+      <div class="checks"><label class="check"><input type="checkbox" id="ntfy-threshold">Threshold alerts</label><label class="check"><input type="checkbox" id="ntfy-leak">Leak watch</label><label class="check"><input type="checkbox" id="ntfy-failure">Fetch failures</label></div>
+      <div class="divider"></div>
+      <div class="sub-h"><span>Discord</span><button class="btn" style="padding:.3rem .7rem;font-size:.7rem" onclick="WaterApp.testNotification('discord')">Send test</button></div>
+      <div class="field" style="margin-bottom:.75rem"><span class="stat-label">Webhook URL</span><input id="discord-url" type="text" placeholder="https://discord.com/api/webhooks/…"></div>
+      <div class="checks"><label class="check"><input type="checkbox" id="discord-threshold">Threshold alerts</label><label class="check"><input type="checkbox" id="discord-leak">Leak watch</label><label class="check"><input type="checkbox" id="discord-failure">Fetch failures</label></div>
+      <div class="divider"></div>
+      <div style="display:flex;justify-content:flex-end"><button class="btn primary" onclick="WaterApp.saveNotifications()">Save notifications</button></div></div>
+    <div class="tile"><div class="tile-head"><h2>Export</h2></div>
+      <p class="help" style="margin-bottom:1rem">Download everything the monitor has collected as CSV, for a spreadsheet or your own analysis.</p>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap"><a class="btn" href="/api/export/daily.csv" download>Daily usage + temperature</a><a class="btn" href="/api/export/hourly.csv" download>Hourly usage</a></div>
+      <p class="help" style="margin-top:1rem">Tip: on a phone, use your browser's “Add to Home Screen” to install this dashboard as an app.</p></div>
+  </div>
+</section>
+</div>
+
+<script src="/app-core.js"></script>
+<script>
+const A = WaterApp;
+function renderGauge(s, x) {
+  const alert = s.yesterday_alert;
+  const pct = Math.round(Math.min(x.pctOfThreshold || 0, 1) * 100);
+  const money = (v) => (v == null ? '—' : '$' + A.fmt(v, 2));
+  // budget tile: goal pace if a goal is set, otherwise projected month
+  let budget;
+  if (x.goal) {
+    const used = s.month_total_gallons || 0, pacePct = Math.min(100, (used / x.goal) * 100), markPct = Math.min(100, (x.goalPace / x.goal) * 100);
+    const ahead = used - x.goalPace; const over = ahead > 0;
+    budget = `<div class="tile stat-tile"><div class="stat-label">Monthly goal</div><div class="stat-value">${A.fmt(used, 0)}<span class="stat-unit">of ${A.fmt(x.goal, 0)} gal</span></div>
+      <div class="pace-track"><div class="pace-fill ${over ? 'over' : ''}" style="width:${pacePct.toFixed(1)}%"></div><div class="pace-mark" style="left:${markPct.toFixed(1)}%"></div></div>
+      <div class="stat-foot">${over ? `<span class="delta delta-bad">↑ ${A.fmt(ahead, 0)} gal over pace</span>` : `<span class="delta delta-good">↓ ${A.fmt(-ahead, 0)} gal under pace</span>`} <span class="stat-hint">· heading for ${A.fmt(x.projected, 0)}</span></div></div>`;
+  } else {
+    budget = `<div class="tile stat-tile"><div class="stat-label">Projected this month</div><div class="stat-value">${A.fmt(x.projected, 0)}<span class="stat-unit">gal</span></div><div class="stat-foot">${x.rate ? `≈ ${money(x.costProjected)} bill` : 'set a goal under Settings to track pace'}</div></div>`;
+  }
+  document.getElementById('stats-row').innerHTML = `
+    <div class="tile gauge-tile ${alert ? 'alert' : 'good'}">
+      <div class="stat-label">Yesterday · ${x.yesterdayDate ? A.fmtDateShort(x.yesterdayDate) : ''}</div>
+      <div class="ring" style="--p:${pct}"><div class="ring-inner"><div class="ring-val">${s.yesterday_gallons != null ? A.fmt(s.yesterday_gallons, 0) : '—'}</div><div class="ring-unit">gallons${x.rate ? ' · ' + money(x.costYesterday) : ''}</div></div></div>
+      <div class="gauge-sub"><b>${pct}%</b> of the ${A.fmt(s.threshold, 0)} gal limit${alert ? ' · <b style="color:var(--coral)">over</b>' : ''}</div>
+      <div class="gauge-sub">${x.typical != null ? `a typical ${x.dowName} is <b>${A.fmt(x.typical, 0)}</b> gal ${A.deltaChip(x.typicalDelta)}` : A.deltaChip(x.dayDelta) + ' <span class="stat-hint">vs same day last week</span>'}</div>
+      <div class="gauge-sub stat-hint">${x.equivalent}</div>
+    </div>
+    <div class="tile stat-tile"><div class="stat-label">7-day average</div><div class="stat-value">${A.fmt(x.weekAvg, 0)}<span class="stat-unit">gal / day</span></div><div class="stat-foot">${A.deltaChip(x.weekDelta)} <span class="stat-hint">vs prior week</span></div>${A.sparkline(x.spark)}</div>
+    <div class="tile stat-tile"><div class="stat-label">Month to date</div><div class="stat-value">${A.fmt(s.month_total_gallons, 0)}<span class="stat-unit">gal</span></div><div class="stat-foot">${A.fmt(s.month_avg_daily, 0)} gal / day${x.rate ? ` · <b style="color:var(--lime)">${money(x.costMTD)}</b> so far` : ''}</div></div>
+    ${budget}
+    <div class="tile stat-tile"><div class="stat-label">All-time average</div><div class="stat-value">${A.fmt(s.all_time_avg, 0)}<span class="stat-unit">gal / day</span></div><div class="stat-foot">record day ${A.fmt(s.all_time_max, 0)} gal · limit ${A.fmt(s.threshold, 0)}</div></div>`;
+  const ring = document.querySelector('.ring'); if (ring) { ring.style.setProperty('--p', 0); requestAnimationFrame(() => setTimeout(() => ring.style.setProperty('--p', pct), 30)); }
+}
+A.init({
+  chart: { fontBody: "'Albert Sans', sans-serif", fontMono: "'JetBrains Mono', monospace", tick: '#6b7590', grid: 'rgba(255,255,255,.06)',
+    tooltipBg: 'rgba(14,18,30,.95)', tooltipBorder: 'rgba(255,255,255,.15)', tooltipTitle: '#8d97ad', tooltipBody: '#ffffff',
+    bar: '#22d3ee', barBg: 'rgba(34,211,238,.55)', alert: '#fb7185', alertBg: 'rgba(251,113,133,.6)', barRadius: 6, temp: '#fbbf24',
+    yoy: ['#59637a', '#8b5cf6', '#22d3ee'] },
+  renderers: { stats: renderGauge },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+services:
+  waterone:
+    # Use the published image, or comment this out and uncomment `build: .`
+    image: ghcr.io/b00pb0p/waterone-monitor:latest
+    # build: .
+    container_name: waterone
+    ports:
+      - "5050:5000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

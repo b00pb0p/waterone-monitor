@@ -1,0 +1,21 @@
+# Secrets
+.env
+
+# Runtime data (SQLite DB, logs, debug screenshots)
+data/
+*.db
+*.db-journal
+*.log
+data/*.png
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.bak

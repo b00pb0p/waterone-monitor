@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Sign in · WaterOne Monitor</title>
+<meta name="theme-color" content="#070a12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600&family=Albert+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --void:#070a12;--glass:rgba(255,255,255,.04);--glass2:rgba(255,255,255,.07);--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);
+  --text:#e9edf5;--dim:#8d97ad;--cyan:#22d3ee;--cyan-dim:rgba(34,211,238,.18);--violet:#8b5cf6;--magenta:#f472b6;--coral:#fb7185;
+  --display:'Unbounded',sans-serif;--body:'Albert Sans',system-ui,sans-serif;--mono:'JetBrains Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--void);color:var(--text);font-family:var(--body);min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:1rem;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+.aurora{position:fixed;inset:-20%;z-index:0;pointer-events:none;filter:blur(120px) saturate(1.2);opacity:.28}
+.aurora i{position:absolute;border-radius:50%;animation:swirl 30s ease-in-out infinite alternate}
+.aurora .c{width:40vw;height:40vw;background:var(--cyan);left:0;top:0}
+.aurora .v{width:42vw;height:42vw;background:var(--violet);right:0;top:20%;animation-delay:-10s}
+.aurora .m{width:30vw;height:30vw;background:var(--magenta);left:35%;bottom:0;animation-delay:-20s;opacity:.5}
+@keyframes swirl{from{transform:translate(0,0) rotate(0)}to{transform:translate(8vw,6vh) rotate(40deg)}}
+.dots{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.12) 1px,transparent 1px);background-size:28px 28px;mask-image:radial-gradient(ellipse at 50% 0%,#000 30%,transparent 75%)}
+.card{position:relative;z-index:1;width:100%;max-width:380px;background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:2rem 1.75rem;backdrop-filter:blur(14px);animation:rise .5s ease both}
+.card::after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,rgba(255,255,255,.18),transparent 40%,transparent 60%,rgba(34,211,238,.25));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.brand{display:flex;align-items:center;gap:.8rem;margin-bottom:1.75rem}
+.brand img{width:40px;height:40px;filter:drop-shadow(0 0 14px var(--cyan-dim))}
+.brand h1{font-family:var(--display);font-weight:600;font-size:1.05rem;letter-spacing:-.01em;background:linear-gradient(90deg,#fff,var(--cyan) 50%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand .meta{font-family:var(--mono);font-size:.7rem;color:var(--dim);margin-top:.3rem}
+form{display:grid;gap:1rem}
+label{display:flex;flex-direction:column;gap:.4rem;font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+input{font-family:var(--mono);font-size:1rem;letter-spacing:normal;text-transform:none;padding:.7rem .85rem;border-radius:12px;border:1px solid var(--line2);background:rgba(0,0,0,.35);color:var(--text);outline:none;transition:all .15s;width:100%}
+input:focus{border-color:var(--cyan);box-shadow:0 0 0 3px var(--cyan-dim)}
+button{margin-top:.4rem;font-family:var(--body);font-weight:700;font-size:.9rem;padding:.75rem 1rem;border-radius:12px;border:none;cursor:pointer;background:linear-gradient(135deg,var(--cyan),var(--violet));color:#06101a;box-shadow:0 8px 24px -10px var(--cyan);transition:filter .15s}
+button:hover{filter:brightness(1.1)}
+.err{font-size:.82rem;color:var(--coral);min-height:1.1em}
+.err:empty{display:none}
+</style>
+</head>
+<body>
+<div class="aurora"><i class="c"></i><i class="v"></i><i class="m"></i></div>
+<div class="dots"></div>
+<main class="card">
+  <div class="brand">
+    <img src="/icon.svg" alt="">
+    <div><h1>WATERONE / RESERVOIR</h1><div class="meta">Sign in to continue</div></div>
+  </div>
+  <form method="post" action="/login">
+    <input type="hidden" name="next" id="next">
+    <label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="err" id="err"></div>
+    <button type="submit">Sign in</button>
+  </form>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById('next').value = q.get('next') || '/';
+  if (q.has('error')) document.getElementById('err').textContent = 'Wrong username or password.';
+</script>
+</body>
+</html>

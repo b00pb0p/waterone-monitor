@@ -1,0 +1,4 @@
+flask==3.0.3
+apscheduler==3.10.4
+playwright==1.44.0
+pytz==2024.1

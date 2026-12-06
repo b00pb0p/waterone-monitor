@@ -1,0 +1,8 @@
+.git
+.github
+.env
+data/
+**/__pycache__
+**/*.bak
+*.md
+docker-compose.yml
