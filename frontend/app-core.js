@@ -689,15 +689,34 @@
     const c = skin.chart;
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const palette = c.yoy || [c.tick, c.bar, c.alert];
+    // A month with missing days (the current one, or where history starts) is plotted at its pace
+    // for the whole month, drawn hollow with a dashed line, so it doesn't read as a sudden drop.
+    let anyPartial = false;
     const datasets = yoy.map((yr, i) => {
-      const map = {}; yr.months.forEach((m) => { map[m.month] = m.total; });
-      const last = i === yoy.length - 1;
-      return { label: String(yr.year), data: months.map((_, k) => map[String(k + 1).padStart(2, '0')] ?? null), borderColor: palette[i % palette.length], backgroundColor: palette[i % palette.length], borderWidth: last ? 2.5 : 1.5, borderDash: last ? [] : [4, 4], pointRadius: 3, tension: 0.35, spanGaps: true };
+      const info = {}; yr.months.forEach((m) => { info[+m.month] = m; });
+      const color = palette[i % palette.length], last = i === yoy.length - 1;
+      const pts = months.map((_, k) => {
+        const m = info[k + 1]; if (!m) return null;
+        const dim = new Date(yr.year, k + 1, 0).getDate();
+        if (m.days >= dim) return { v: m.total, partial: false, m, dim };
+        if (m.days < 3) return null;   // too few days to say anything
+        anyPartial = true;
+        return { v: Math.round(m.total / m.days * dim), partial: true, m, dim };
+      });
+      const dash = last ? [] : [4, 4];
+      return { label: String(yr.year), data: pts.map((p) => (p ? p.v : null)), meta: pts,
+        borderColor: color, backgroundColor: color, borderWidth: last ? 2.5 : 1.5, borderDash: dash,
+        pointRadius: 3, pointBorderWidth: pts.map((p) => (p?.partial ? 1.5 : 1)),
+        pointBackgroundColor: pts.map((p) => (p?.partial ? 'transparent' : color)),
+        segment: { borderDash: (ctx) => (pts[ctx.p0DataIndex]?.partial || pts[ctx.p1DataIndex]?.partial ? [2, 4] : dash) },
+        tension: 0.35, spanGaps: true };
     });
+    const note = $('yoy-note');
+    if (note) note.innerHTML = anyPartial ? '<div class="foot-key"><div class="foot-sub">Hollow points are months with missing days, shown at the pace they were on for the full month.</div></div>' : '';
     if (S.yoyChart) S.yoyChart.destroy();
     S.yoyChart = new Chart($('yoy-chart').getContext('2d'), {
       type: 'line', data: { labels: months, datasets },
-      options: baseOptions({ plugins: { legend: { display: true, labels: { color: c.tick, font: { family: c.fontMono, size: 11 }, boxWidth: 10, usePointStyle: true } }, tooltip: { ...baseOptions().plugins.tooltip, callbacks: { label: (i) => ` ${i.dataset.label}: ${fmt(i.raw, 0)} gal` } } } }),
+      options: baseOptions({ plugins: { legend: { display: true, labels: { color: c.tick, font: { family: c.fontMono, size: 11 }, boxWidth: 10, usePointStyle: true } }, tooltip: { ...baseOptions().plugins.tooltip, callbacks: { label: (i) => { const p = i.dataset.meta?.[i.dataIndex]; return p?.partial ? ` ${i.dataset.label}: on pace for ${fmt(p.v, 0)} gal (${fmt(p.m.total, 0)} gal in ${p.m.days} of ${p.dim} days)` : ` ${i.dataset.label}: ${fmt(i.raw, 0)} gal`; } } } } }),
     });
   }
   async function loadHeatmap() {
