@@ -12,6 +12,7 @@ import pytz
 from flask import Flask, jsonify, request, send_from_directory, session, redirect
 from apscheduler.schedulers.background import BackgroundScheduler
 from scraper import scrape_water_data, scrape_hourly_data, scrape_hourly_for_dates
+from hourly import zero_placeholders
 
 # Local timezone for "today", the daily schedule and displayed times. Set TZ in .env.
 TZ_NAME = os.getenv("TZ", "America/Chicago") or "America/Chicago"
@@ -167,6 +168,7 @@ def init_db():
             avg_temp   REAL)""")
         conn.commit()
     migrate_notifications()
+    clean_stored_placeholders()
     log.info("Database ready.")
 
 LEAK_FLOOR_GPH = 2.0        # an overnight hour below this is just meter noise, never evidence of a leak
@@ -207,6 +209,41 @@ def leak_watch(nights=LEAK_WINDOW_NIGHTS):
             "recent_avg_gph": round(recent_avg, 2) if recent_avg is not None else None,
             "consecutive": streak, "elevated_last7": elevated7, "status": status,
             "streak_to_alert": LEAK_STREAK_TO_ALERT}
+
+def save_hourly(conn, records):
+    """Store hourly readings, with the portal's placeholder bars for no-use hours set to 0."""
+    days = {}
+    for r in records:
+        days.setdefault(r["date"], []).append(r)
+    for day, rows in days.items():
+        total = conn.execute("SELECT gallons FROM usage WHERE usage_date = ?", (day,)).fetchone()
+        hours = zero_placeholders({r["hour"]: r["gallons"] for r in rows}, total["gallons"] if total else None,
+                                  {r["hour"] for r in rows if r.get("maybe_placeholder")})
+        for hour, gallons in hours.items():
+            conn.execute("INSERT OR REPLACE INTO usage_hourly (usage_date, hour, gallons, fetched_at) VALUES (?, ?, ?, ?)",
+                (day, hour, gallons, datetime.utcnow().isoformat()))
+
+def clean_stored_placeholders():
+    """Once: set placeholder bars saved by earlier versions to 0. Backs up the database first."""
+    with get_db() as conn:
+        if conn.execute("SELECT 1 FROM config WHERE key = 'placeholders_cleaned'").fetchone(): return
+        totals = {r["usage_date"]: r["gallons"] for r in conn.execute("SELECT usage_date, gallons FROM usage")}
+        days = {}
+        for r in conn.execute("SELECT usage_date, hour, gallons FROM usage_hourly"):
+            days.setdefault(r["usage_date"], {})[r["hour"]] = r["gallons"]
+        fixes = []
+        for day, hours in days.items():
+            clean = zero_placeholders(hours, totals.get(day))
+            fixes += [(day, h) for h in hours if clean[h] != hours[h]]
+        if fixes:
+            backup_path = os.path.join(os.path.dirname(DB_PATH), "waterone-before-placeholder-fix.db")
+            backup = sqlite3.connect(backup_path)
+            conn.backup(backup)
+            backup.close()
+            conn.executemany("UPDATE usage_hourly SET gallons = 0 WHERE usage_date = ? AND hour = ?", fixes)
+            log.info(f"Set {len(fixes)} placeholder hours on {len({d for d, _ in fixes})} days to 0. Backup: {backup_path}")
+        conn.execute("INSERT INTO config (key, value) VALUES ('placeholders_cleaned', ?)", (str(len(fixes)),))
+        conn.commit()
 
 def save_weather(conn, records):
     for r in records:
@@ -351,10 +388,7 @@ def run_scrape():
                 hourly_records = scrape_hourly_for_dates(new_dates)
                 if hourly_records:
                     with get_db() as conn:
-                        for h in hourly_records:
-                            conn.execute(
-                                "INSERT OR REPLACE INTO usage_hourly (usage_date, hour, gallons, fetched_at) VALUES (?, ?, ?, ?)",
-                                (h["date"], h["hour"], h["gallons"], datetime.utcnow().isoformat()))
+                        save_hourly(conn, hourly_records)
                         conn.commit()
                     log.info(f"Hourly fetch complete — {len(hourly_records)} records for {len(new_dates)} date(s).")
                     check_for_leak()
@@ -862,10 +896,7 @@ def api_backfill_hourly():
             inserted = 0
             if hourly_records:
                 with get_db() as conn:
-                    for h in hourly_records:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO usage_hourly (usage_date, hour, gallons, fetched_at) VALUES (?, ?, ?, ?)",
-                            (h["date"], h["hour"], h["gallons"], datetime.utcnow().isoformat()))
+                    save_hourly(conn, hourly_records)
                     conn.commit()
                 inserted = len(hourly_records)
             with get_db() as conn:

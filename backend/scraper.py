@@ -31,6 +31,8 @@ from email.header import decode_header
 import pytz
 from playwright.sync_api import sync_playwright
 
+from hourly import flag_placeholders
+
 log = logging.getLogger(__name__)
 
 W1_USER = os.getenv("W1_USER", "")
@@ -313,6 +315,7 @@ def _hourly_records(chart, dates=None):
     if not s:
         return []
     wanted = set(dates) if dates else None
+    chart_max = max((y for x, y in s["data"] if x is not None and y is not None), default=0)
     out = []
     for x, y in s["data"]:
         if x is None or y is None:
@@ -322,7 +325,7 @@ def _hourly_records(chart, dates=None):
         if wanted is not None and d not in wanted:
             continue
         out.append({"date": d, "hour": dt.hour, "gallons": float(y)})
-    return out
+    return flag_placeholders(out, chart_max)
 
 
 # --------------------------------------------------------------------------- public API
