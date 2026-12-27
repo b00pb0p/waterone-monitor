@@ -1,0 +1,18 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "possible_leak": {
+        "default": "mdi:pipe",
+        "state": { "on": "mdi:pipe-leak" }
+      }
+    },
+    "button": {
+      "fetch_now": { "default": "mdi:cloud-download" }
+    },
+    "sensor": {
+      "monthly_goal": { "default": "mdi:flag-checkered" },
+      "overnight_baseline": { "default": "mdi:weather-night" },
+      "projected_month": { "default": "mdi:chart-line" }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Connect to your self-hosted WaterOne monitor.",
+        "data": {
+          "url": "URL",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "url": "The address you open the monitor at, for example http://192.168.1.10:5050.",
+          "username": "Only needed if the monitor has DASHBOARD_PASSWORD set. The default is admin.",
+          "password": "The monitor's DASHBOARD_PASSWORD. Leave empty if it has none."
+        }
+      },
+      "reconfigure": {
+        "description": "Change how Home Assistant reaches the monitor. Enter the password again if it has one.",
+        "data": {
+          "url": "URL",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "url": "The address you open the monitor at, for example http://192.168.1.10:5050.",
+          "username": "Only needed if the monitor has DASHBOARD_PASSWORD set. The default is admin.",
+          "password": "The monitor's DASHBOARD_PASSWORD. Leave empty if it has none."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The monitor refused the saved sign-in.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "The monitor's DASHBOARD_USER. The default is admin.",
+          "password": "The monitor's DASHBOARD_PASSWORD."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the monitor. Check the address and that it is running.",
+      "invalid_auth": "The monitor refused the username or password.",
+      "invalid_url": "Enter an address such as http://192.168.1.10:5050, without a username or password in it.",
+      "not_waterone": "Something answered at that address, but not a WaterOne monitor.",
+      "unknown": "Unexpected error. See the Home Assistant log."
+    },
+    "abort": {
+      "reauth_successful": "Signed in again.",
+      "reconfigure_successful": "Settings saved."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "possible_leak": { "name": "Possible leak" },
+      "over_daily_limit": { "name": "Over daily limit" },
+      "last_fetch_failed": { "name": "Last fetch failed" }
+    },
+    "button": {
+      "fetch_now": { "name": "Fetch now" }
+    },
+    "sensor": {
+      "yesterday": { "name": "Yesterday" },
+      "month_to_date": { "name": "Month to date" },
+      "projected_month": { "name": "Projected month" },
+      "month_cost": { "name": "Month to date cost" },
+      "monthly_goal": { "name": "Monthly goal" },
+      "overnight_baseline": { "name": "Overnight baseline" },
+      "latest_data": { "name": "Latest data" }
+    }
+  },
+  "exceptions": {
+    "fetch_running": { "message": "The monitor is already fetching data." },
+    "fetch_failed": { "message": "Could not start a fetch: {error}" }
+  }
+}

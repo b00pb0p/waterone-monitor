@@ -6,3 +6,5 @@ data/
 **/*.bak
 *.md
 docker-compose.yml
+custom_components
+tests

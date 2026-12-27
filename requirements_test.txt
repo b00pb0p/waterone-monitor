@@ -1,0 +1,3 @@
+# Needs Python 3.14. See "Development" in docs/home-assistant.md for how these are installed.
+homeassistant==2026.12.3
+pytest-homeassistant-custom-component==0.13.375

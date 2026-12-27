@@ -19,3 +19,7 @@ venv/
 .idea/
 .vscode/
 *.bak
+
+# Test caches
+.pytest_cache/
+.ruff_cache/

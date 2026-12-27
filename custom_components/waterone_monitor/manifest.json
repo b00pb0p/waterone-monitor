@@ -1,0 +1,15 @@
+{
+  "domain": "waterone_monitor",
+  "name": "WaterOne Monitor",
+  "codeowners": ["@b00pb0p"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "dependencies": ["recorder"],
+  "documentation": "https://github.com/b00pb0p/waterone-monitor/blob/main/docs/home-assistant.md",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/b00pb0p/waterone-monitor/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.3.0"
+}

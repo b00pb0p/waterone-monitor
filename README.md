@@ -25,6 +25,8 @@ watches for leaks and sends you an alert when something looks off.
 - **Insights and records.** Day-of-week habits, year-over-year, anomalies, streaks and personal bests.
 - **Alerts** for high-usage days, possible leaks and failed fetches, through
   [Apprise](https://github.com/caronc/apprise): ntfy, Discord, Pushover, Telegram, Gotify, email and 100+ more.
+- **Home Assistant integration** with sensors, a leak alert and hourly history for the Energy
+  dashboard.
 - **CSV export**, optional sign-in page, and installable on your phone's home screen.
 
 ![Leak watch, over-threshold days, fetch log and the hourly pattern map](docs/leak-and-pattern.jpg)
@@ -105,6 +107,20 @@ each with its own events. Some examples:
 **Other** takes any of Apprise's 100+ services. If you used the ntfy or Discord settings from an
 earlier version, they're carried over on first start with the same events switched on.
 
+## Home Assistant
+
+This repository also holds a Home Assistant integration that reads from your running monitor.
+It needs Home Assistant 2026.12 or later.
+
+1. In HACS, add `https://github.com/b00pb0p/waterone-monitor` as a custom repository of type
+   *Integration*, download **WaterOne Monitor** and restart Home Assistant.
+2. Go to **Settings > Devices & services > Add integration**, choose **WaterOne Monitor** and
+   enter your monitor's address.
+
+HACS installs only the integration, not the monitor. See the
+[Home Assistant guide](docs/home-assistant.md) for the Energy dashboard, the list of entities
+and installing by hand.
+
 ## Multi-factor authentication
 
 The scraper runs unattended, so it cannot type a code you receive. Pick one:
@@ -142,6 +158,7 @@ APScheduler runs the daily fetch.
 backend/app.py        Flask API, scheduler, alerts, leak detection
 backend/scraper.py    Playwright login + chart scraping
 frontend/             Dashboard (index.html skin + app-core.js)
+custom_components/    Home Assistant integration
 ```
 
 ## Troubleshooting
